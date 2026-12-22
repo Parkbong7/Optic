@@ -1,0 +1,114 @@
+// Routes and access guards. The menu and the guards use the same permission rule (hasAccess).
+// Screens load on first visit so the first page the shop opens stays small.
+
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router';
+import { AppShell } from './components/layout/AppShell';
+import { ToastProvider } from './components/ui/forms';
+import { Button } from './components/ui/primitives';
+import { useAccess } from './hooks/useAccess';
+import { currentUser, useDb } from './data/store';
+import { firstAllowed } from './lib/permissions';
+import type { Level, ModuleKey } from './types';
+
+/** Lazy-load one named export of a module. */
+function screen<T extends object>(load: () => Promise<T>, name: keyof T) {
+  return lazy(async () => ({ default: (await load())[name] as ComponentType }));
+}
+
+const LoginPage = screen(() => import('./pages/LoginPage'), 'LoginPage');
+const DashboardPage = screen(() => import('./pages/DashboardPage'), 'DashboardPage');
+const CustomersPage = screen(() => import('./pages/customers/CustomersPage'), 'CustomersPage');
+const CustomerProfile = screen(() => import('./pages/customers/CustomerProfile'), 'CustomerProfile');
+const ImportPage = screen(() => import('./pages/customers/ImportPage'), 'ImportPage');
+const AppointmentsPage = screen(() => import('./pages/appointments/AppointmentsPage'), 'AppointmentsPage');
+const BillingPage = screen(() => import('./pages/billing/BillingPage'), 'BillingPage');
+const InvoicesPage = screen(() => import('./pages/invoices/InvoicesPage'), 'InvoicesPage');
+const LensOrdersPage = screen(() => import('./pages/orders/LensOrdersPage'), 'LensOrdersPage');
+const InventoryPage = screen(() => import('./pages/inventory/InventoryPage'), 'InventoryPage');
+const ExpensesPage = screen(() => import('./pages/expenses/ExpensesPage'), 'ExpensesPage');
+const WhatsAppPage = screen(() => import('./pages/whatsapp/WhatsAppPage'), 'WhatsAppPage');
+const ReportsPage = screen(() => import('./pages/reports/ReportsPage'), 'ReportsPage');
+const SettingsPage = screen(() => import('./pages/settings/SettingsPage'), 'SettingsPage');
+
+/** Signed-in users only. Everyone else is sent to the PIN screen. */
+function SignedIn({ children }: { children: ReactNode }) {
+  const s = useDb();
+  const location = useLocation();
+  if (!currentUser(s)) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  return <>{children}</>;
+}
+
+/** Shows a screen only when the role reaches `level` on `module`. */
+function Guard({ module, level = 1, children }: { module: ModuleKey; level?: Level; children: ReactNode }) {
+  const { s, can } = useAccess();
+  if (!can(module, level)) {
+    const role = s.roles.find((r) => r.id === currentUser(s)?.role);
+    const first = firstAllowed(role);
+    return (
+      <div className="mx-auto max-w-md py-16 text-center">
+        <h1 className="mb-2">You don't have access to this screen</h1>
+        <p className="mb-5 text-mute">Ask an admin to change your role in Settings → Roles.</p>
+        {first && (
+          <Link to={first.path}>
+            <Button variant="primary">Go to {first.label}</Button>
+          </Link>
+        )}
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
+function NotFound() {
+  return (
+    <div className="mx-auto max-w-md py-16 text-center">
+      <h1 className="mb-2">Page not found</h1>
+      <p className="mb-5 text-mute">The link may be old, or the page was moved.</p>
+      <Link to="/dashboard">
+        <Button variant="primary">Back to dashboard</Button>
+      </Link>
+    </div>
+  );
+}
+
+function Loading() {
+  return <p className="py-16 text-center text-mute">Loading…</p>;
+}
+
+export function App() {
+  return (
+    <ToastProvider>
+      <BrowserRouter>
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route
+              element={
+                <SignedIn>
+                  <AppShell />
+                </SignedIn>
+              }
+            >
+              <Route index element={<Navigate to="/dashboard" replace />} />
+              <Route path="/dashboard" element={<Guard module="dashboard"><DashboardPage /></Guard>} />
+              <Route path="/customers" element={<Guard module="customers"><CustomersPage /></Guard>} />
+              <Route path="/customers/import" element={<Guard module="customers" level={2}><ImportPage /></Guard>} />
+              <Route path="/customers/:id" element={<Guard module="customers"><CustomerProfile /></Guard>} />
+              <Route path="/appointments" element={<Guard module="appointments"><AppointmentsPage /></Guard>} />
+              <Route path="/billing" element={<Guard module="billing"><BillingPage /></Guard>} />
+              <Route path="/invoices" element={<Guard module="invoices"><InvoicesPage /></Guard>} />
+              <Route path="/lens-orders" element={<Guard module="orders"><LensOrdersPage /></Guard>} />
+              <Route path="/inventory" element={<Guard module="inventory"><InventoryPage /></Guard>} />
+              <Route path="/expenses" element={<Guard module="expenses"><ExpensesPage /></Guard>} />
+              <Route path="/whatsapp" element={<Guard module="whatsapp"><WhatsAppPage /></Guard>} />
+              <Route path="/reports" element={<Guard module="reports"><ReportsPage /></Guard>} />
+              <Route path="/settings" element={<Guard module="setup"><SettingsPage /></Guard>} />
+            </Route>
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    </ToastProvider>
+  );
+}

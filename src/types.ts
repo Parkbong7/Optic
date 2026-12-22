@@ -1,0 +1,297 @@
+// Domain types. Mirrors the collections in the Plan PDF (p.5) and the reference demo.
+
+export const MODULE_KEYS = [
+  'dashboard',
+  'customers',
+  'appointments',
+  'billing',
+  'invoices',
+  'orders',
+  'inventory',
+  'expenses',
+  'whatsapp',
+  'reports',
+  'setup',
+] as const;
+export type ModuleKey = (typeof MODULE_KEYS)[number];
+
+/** 0 = no access, 1 = view, 2 = view and edit (PDF p.2, Settings). */
+export type Level = 0 | 1 | 2;
+
+export type Stage = 'Clear' | 'Mild' | 'Moderate' | 'Severe';
+export type EyeSide = 'Both' | 'Right' | 'Left';
+export type PayMode = string;
+
+export interface Role {
+  id: string;
+  name: string;
+  perms: Record<ModuleKey, Level>;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  role: string;
+  pin: string;
+  active: boolean;
+  /** Consecutive wrong PINs. Locks at 5 (PDF p.3). */
+  failed: number;
+  /** Epoch ms until which the name is locked. */
+  lockedUntil: number | null;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  approved: boolean;
+}
+
+export interface Company {
+  name: string;
+  tag: string;
+  logo: string;
+  gstin: string;
+  phone: string;
+  email: string;
+  address: string;
+  gstPrefix: string;
+  billPrefix: string;
+  terms: string;
+}
+
+export interface WaSettings {
+  on: boolean;
+  months: number;
+  time: string;
+  phoneId: string;
+  template: string;
+  text: string;
+  ready: boolean;
+}
+
+export interface Category {
+  name: string;
+  hsn: string;
+  gst: number;
+}
+
+export interface Masters {
+  categories: Category[];
+  brands: string[];
+  conditions: string[];
+  expenses: string[];
+  modes: string[];
+  purposes: string[];
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string;
+  born: number;
+  city: string;
+  optIn: boolean;
+  since: string;
+  note: string;
+}
+
+export interface Eye {
+  sph: number;
+  cyl: number;
+  axis: number;
+  add: number;
+  va: string;
+}
+
+export interface Cond {
+  name: string;
+  eye: EyeSide;
+  stage: Stage;
+}
+
+export interface Exam {
+  id: string;
+  cust: string;
+  date: string;
+  by: string;
+  R: Eye;
+  L: Eye;
+  pd: number | '';
+  iop: [number | '', number | ''];
+  conds: Cond[];
+  advice: string;
+  note: string;
+}
+
+export type ApptStatus =
+  | 'Booked'
+  | 'Confirmed'
+  | 'Arrived'
+  | 'In checkup'
+  | 'Completed'
+  | 'No-show'
+  | 'Cancelled';
+
+export interface Appt {
+  id: string;
+  date: string;
+  time: string;
+  cust: string;
+  purpose: string;
+  status: ApptStatus;
+  note: string;
+}
+
+export interface Product {
+  id: string;
+  sku: string;
+  name: string;
+  cat: string;
+  brand: string;
+  cost: number;
+  price: number;
+  min: number;
+  hsn: string;
+  gst: number;
+  expiry: string;
+  service?: boolean;
+}
+
+export type MoveType = 'Opening' | 'Purchase' | 'Sale' | 'Return' | 'Adjustment';
+
+export interface Move {
+  date: string;
+  p: string;
+  type: MoveType;
+  qty: number;
+  cost: number;
+  ref: string;
+}
+
+export interface Pay {
+  date: string;
+  amt: number;
+  mode: PayMode;
+}
+
+export interface InvoiceLine {
+  p: string;
+  name: string;
+  sku: string;
+  cat: string;
+  hsn: string;
+  cost: number;
+  price: number;
+  qty: number;
+  rate: number;
+  taxable: number;
+  tax: number;
+}
+
+export interface Invoice {
+  id: string;
+  no: string;
+  date: string;
+  cust: string;
+  gst: boolean;
+  by: string;
+  lines: InvoiceLine[];
+  gross: number;
+  disc: number;
+  taxable: number;
+  tax: number;
+  round: number;
+  total: number;
+  pays: Pay[];
+  cancelled: boolean;
+  why?: string;
+}
+
+export type OrderStatus = 'Ordered' | 'In lab' | 'Fitting' | 'Ready' | 'Delivered';
+
+export interface LensOrder {
+  id: string;
+  cust: string;
+  item: string;
+  status: OrderStatus;
+  date: string;
+  due: string;
+  lab: string;
+  inv: string;
+}
+
+export type ExpenseStatus = 'Paid' | 'Due';
+
+export interface Expense {
+  id: string;
+  date: string;
+  cat: string;
+  amt: number;
+  note: string;
+  status: ExpenseStatus;
+  mode: PayMode;
+}
+
+export interface Msg {
+  id: string;
+  cust: string;
+  date: string;
+  type: string;
+  status: 'Queued' | 'Sent' | 'Delivered' | 'Read' | 'Failed';
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  items: string;
+  phone: string;
+}
+
+export interface AuditEntry {
+  id: string;
+  at: string;
+  user: string;
+  action: string;
+  record: string;
+}
+
+export interface CartLine {
+  p: string;
+  qty: number;
+  price: number;
+}
+
+export interface Cart {
+  cust: string;
+  lines: CartLine[];
+  disc: string;
+  dt: '₹' | '%';
+  pay: 'Full' | 'Advance';
+  adv: string;
+  mode: PayMode;
+  lab: boolean;
+  due: string;
+}
+
+export interface DbState {
+  id: number;
+  seq: Record<string, number>;
+  company: Company;
+  wa: WaSettings;
+  masters: Masters;
+  roles: Role[];
+  users: User[];
+  devices: Device[];
+  suppliers: Supplier[];
+  customers: Customer[];
+  exams: Exam[];
+  appts: Appt[];
+  products: Product[];
+  moves: Move[];
+  invoices: Invoice[];
+  orders: LensOrder[];
+  expenses: Expense[];
+  msgs: Msg[];
+  audit: AuditEntry[];
+  cart: Cart | null;
+}

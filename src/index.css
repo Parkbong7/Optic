@@ -1,0 +1,119 @@
+@import 'tailwindcss';
+
+/* Design tokens copied from the reference demo (reference/optical-crm-demo.html). */
+@theme {
+  --font-sans: Figtree, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --color-navy: #0a1d47;
+  --color-navy2: #132c63;
+  --color-blue: #1d4ed8;
+  --color-blue-hover: #173fb0;
+  --color-blue2: #e8effd;
+  --color-line: #d9e2f2;
+  --color-line2: #e9eef7;
+  --color-ink: #0f1c36;
+  --color-mute: #54627e;
+  --color-wash: #f3f6fc;
+  --color-ok: #0f7a4d;
+  --color-okb: #e0f5ea;
+  --color-warn: #8f5200;
+  --color-warnb: #fdf0d5;
+  --color-bad: #b42318;
+  --color-badb: #fde8e6;
+  --color-vio: #6237b5;
+  --color-viob: #efe8fc;
+  --color-greyb: #e9edf4;
+  --color-tealb: #dcf3f8;
+  --color-teal: #0b6680;
+  --color-teal2: #0891b2;
+  --color-sky: #7dabf8;
+  --color-col: #e9effa;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-wash text-ink antialiased;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  h1 {
+    @apply text-[26px] leading-tight font-bold tracking-tight;
+  }
+  h2 {
+    @apply text-[17px] font-bold;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+  button {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-sky);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: #0a1d47a6;
+  }
+}
+
+/* Print: only the bill preview prints (reference: print rules). */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    padding: 0;
+  }
+  .print-area[data-layout='thermal'] {
+    width: 80mm;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
+/* Mobile tables: each row becomes a card, labels come from data-label. */
+@media (max-width: 640px) {
+  table.stack thead {
+    display: none;
+  }
+  table.stack tr {
+    display: grid;
+    padding-block: 10px;
+    border-bottom: 1px solid var(--color-line);
+  }
+  table.stack td {
+    display: flow-root;
+    border: 0;
+    padding: 3px 0 3px 8em;
+    text-align: start !important;
+  }
+  table.stack td::before {
+    content: attr(data-label);
+    float: inline-start;
+    width: 7.5em;
+    margin-inline-start: -8em;
+    color: var(--color-mute);
+    font-size: 13px;
+  }
+  table.stack td:empty {
+    display: none;
+  }
+}

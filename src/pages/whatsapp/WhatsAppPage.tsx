@@ -1,0 +1,126 @@
+// WhatsApp (PDF p.3, p.6–7): six-month checkup reminder, message log, opt-out list, pickup and bill messages.
+// Demo only: nothing is sent. The real job runs on the server at 10:00 and calls the Meta Cloud API.
+
+import { useMemo, useState } from 'react';
+import { Button, Card, Pill, PageHeader, Status, Tabs, TextButton } from '../../components/ui/primitives';
+import { Table, useToast } from '../../components/ui/forms';
+import { CustomerLink } from '../../components/CustomerLink';
+import { optOut, queueReminder, runDueReminders, setWaOn, useDb } from '../../data/store';
+import { useAccess } from '../../hooks/useAccess';
+import { addDays, fmtDate, time12, today } from '../../lib/format';
+import { dueList, latestExam, nextDue, renderTemplate } from '../../lib/domain';
+
+const TABS = ['Due now', 'Upcoming', 'Message log', 'Opted out'] as const;
+type TabName = (typeof TABS)[number];
+
+export function WhatsAppPage() {
+  const s = useDb();
+  const { can } = useAccess();
+  const toast = useToast();
+  const [tab, setTab] = useState<TabName>('Due now');
+  const T = today();
+  const due = dueList(s);
+  const upcoming = useMemo(
+    () =>
+      s.customers
+        .filter((c) => c.optIn && nextDue(s, c.id) > T && nextDue(s, c.id) <= addDays(T, 45))
+        .sort((a, b) => (nextDue(s, a.id) < nextDue(s, b.id) ? -1 : 1)),
+    [s, T],
+  );
+  const optedOut = s.customers.filter((c) => !c.optIn);
+  const log = [...s.msgs].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const example = due[0] ?? upcoming[0] ?? s.customers[0];
+  const canEdit = can('whatsapp', 2);
+
+  return (
+    <>
+      <PageHeader title="WhatsApp" sub="Checkup reminders go out by themselves through the Meta WhatsApp API" />
+
+      <div className="mb-4 grid gap-4 lg:grid-cols-2">
+        <Card
+          title={`${s.wa.months}-month checkup reminder`}
+          action={<Pill tone={s.wa.on ? 'ok' : 'grey'}>{s.wa.on ? 'Active' : 'Inactive'}</Pill>}
+        >
+          <p>
+            Every day at {time12(s.wa.time)} the system finds customers whose last checkup was {s.wa.months} months ago and sends
+            this message once. A new checkup starts the count again.
+          </p>
+          <div className="mt-3.5 flex flex-wrap gap-2">
+            <Button disabled={!canEdit} onClick={() => setWaOn(!s.wa.on)}>{s.wa.on ? 'Turn off' : 'Turn on'}</Button>
+            <Button
+              variant="primary"
+              disabled={!canEdit}
+              onClick={() => {
+                if (!s.wa.on) return toast.show('Turn the reminder on first.');
+                runDueReminders(due.map((c) => c.id));
+                setTab('Message log');
+                toast.show(due.length ? `${due.length} reminders marked as sent (demo)` : 'Nobody is due today.');
+              }}
+            >
+              Run today's reminders ({due.length})
+            </Button>
+          </div>
+          <p className="mt-3 text-[13px] text-mute">
+            Demo only. The buttons show what will happen, and no real message is sent. Meta must approve the template before
+            live sending (PDF p.6).
+          </p>
+        </Card>
+        <section aria-label="Message preview" className="rounded-2xl bg-[#dfe9fb] p-4.5">
+          <p className="mb-2 text-sm font-semibold text-mute">Message preview{example ? ` for ${example.name}` : ''}</p>
+          <div className="max-w-[420px] rounded-[4px_14px_14px_14px] bg-white px-3.5 py-3 whitespace-pre-wrap shadow-[0_1px_1px_#0a1d4722] [overflow-wrap:anywhere]">
+            {renderTemplate(s, example?.id)}
+          </div>
+        </section>
+      </div>
+
+      <Tabs value={tab} options={TABS} onChange={setTab} label="WhatsApp sections" />
+      <Card>
+        {tab === 'Due now' && (
+          <Table
+            heads={['Customer', 'Last checkup', 'Due since', '']}
+            rows={due.map((c) => [
+              <CustomerLink id={c.id} />,
+              fmtDate(latestExam(s, c.id)?.date ?? ''),
+              fmtDate(nextDue(s, c.id)),
+              canEdit ? (
+                <Button small onClick={() => { queueReminder(c.id, 'Sent'); toast.show('Reminder marked as sent (demo)'); }}>Send now</Button>
+              ) : (
+                ''
+              ),
+            ])}
+            empty="Everyone due has a reminder."
+          />
+        )}
+        {tab === 'Upcoming' && (
+          <Table
+            heads={['Customer', 'Last checkup', 'Reminder goes on']}
+            rows={upcoming.map((c) => [<CustomerLink id={c.id} />, fmtDate(latestExam(s, c.id)?.date ?? ''), fmtDate(nextDue(s, c.id))])}
+            empty="No reminders in the next 45 days."
+          />
+        )}
+        {tab === 'Message log' && (
+          <Table
+            heads={['Date', 'Customer', 'Message', 'Status']}
+            rows={log.map((m) => [fmtDate(m.date), <CustomerLink id={m.cust} />, m.type, <Status label={m.status} />])}
+            empty="No messages yet."
+          />
+        )}
+        {tab === 'Opted out' && (
+          <Table
+            heads={['Customer', 'Phone', '']}
+            rows={optedOut.map((c) => [
+              <CustomerLink id={c.id} />,
+              c.phone,
+              canEdit ? (
+                <TextButton onClick={() => { optOut(c.id, true); toast.show('Consent recorded again'); }}>Record consent again</TextButton>
+              ) : (
+                ''
+              ),
+            ])}
+            empty="Nobody has opted out."
+          />
+        )}
+      </Card>
+    </>
+  );
+}

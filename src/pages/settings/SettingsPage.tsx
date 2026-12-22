@@ -1,0 +1,624 @@
+// Settings (PDF p.1–3, p.5): company, logo, GSTIN, bill prefixes, WhatsApp options, masters,
+// users, roles with view or edit access per module, devices, and a read-only audit log.
+
+import { useEffect, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { Button, Card, Chips, PageHeader, Pill, Status, SubmitButton, Tabs, TextButton } from '../../components/ui/primitives';
+import { Check, Field, FieldGrid, FormModal, Input, Modal, Select, Table, Textarea, useToast } from '../../components/ui/forms';
+import {
+  addMaster,
+  removeMaster,
+  resetDemo,
+  saveBilling,
+  saveCategory,
+  saveCompany,
+  saveCompanyLogo,
+  saveRole,
+  saveUser,
+  saveWa,
+  setDeviceApproved,
+  setRolePerm,
+  useDb,
+} from '../../data/store';
+import { useAccess } from '../../hooks/useAccess';
+import { LEVEL_LABELS, MODULES } from '../../lib/permissions';
+import { ROLE_IDS } from '../../data/seed';
+import { fmtDate, time12 } from '../../lib/format';
+import type { DbState, Level, ModuleKey } from '../../types';
+
+const TABS = ['Company', 'GST and billing', 'WhatsApp', 'Masters', 'Users', 'Roles', 'Devices', 'Audit log'] as const;
+type TabName = (typeof TABS)[number];
+
+export function SettingsPage() {
+  const { can } = useAccess();
+  const [tab, setTab] = useState<TabName>('Company');
+  const admin = can('setup', 2);
+  const visible = TABS.filter((t) => (t === 'Devices' || t === 'Audit log' ? admin : true));
+  const current: TabName = visible.includes(tab) ? tab : 'Company';
+
+  return (
+    <>
+      <PageHeader
+        title="Settings"
+        sub="Company, masters, users and roles"
+        actions={
+          admin && <ResetButton />
+        }
+      />
+      <Tabs value={current} options={visible} onChange={setTab} label="Settings sections" />
+      {current === 'Company' && <CompanyTab />}
+      {current === 'GST and billing' && <BillingTab />}
+      {current === 'WhatsApp' && <WhatsAppTab />}
+      {current === 'Masters' && <MastersTab />}
+      {current === 'Users' && <UsersTab />}
+      {current === 'Roles' && <RolesTab />}
+      {current === 'Devices' && <DevicesTab />}
+      {current === 'Audit log' && <AuditTab />}
+    </>
+  );
+}
+
+function ResetButton() {
+  const [open, setOpen] = useState(false);
+  const toast = useToast();
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Reset demo data</Button>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Reset demo data?"
+        role="alertdialog"
+        footer={
+          <>
+            <Button onClick={() => setOpen(false)}>Go back</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                resetDemo();
+                setOpen(false);
+                toast.show('Demo data is back');
+              }}
+            >
+              Reset
+            </Button>
+          </>
+        }
+      >
+        <p>Everything you added in this demo is removed and the sample data comes back.</p>
+      </Modal>
+    </>
+  );
+}
+
+// ---------- Company ----------
+
+const companySchema = z.object({
+  name: z.string().trim().min(1, 'Enter the company name.'),
+  tag: z.string(),
+  phone: z.string(),
+  email: z.string().refine((v) => v === '' || /^\S+@\S+\.\S+$/.test(v), 'Enter a valid email.'),
+  address: z.string(),
+});
+type CompanyValues = z.infer<typeof companySchema>;
+
+function CompanyTab() {
+  const s = useDb();
+  const { can } = useAccess();
+  const toast = useToast();
+  const edit = can('setup', 2);
+  const { register, handleSubmit, reset, formState: { errors } } = useForm<CompanyValues>({
+    resolver: zodResolver(companySchema),
+    defaultValues: { name: s.company.name, tag: s.company.tag, phone: s.company.phone, email: s.company.email, address: s.company.address },
+  });
+  useEffect(() => reset({ name: s.company.name, tag: s.company.tag, phone: s.company.phone, email: s.company.email, address: s.company.address }), [s.company.name, s.company.tag, s.company.phone, s.company.email, s.company.address, reset]);
+
+  const onLogo = (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 3e5 || !/^image\/(png|jpeg|webp)$/.test(file.type)) return toast.show('Choose a PNG or JPG under 300 KB.');
+    const reader = new FileReader();
+    reader.onload = () => {
+      saveCompanyLogo(String(reader.result));
+      toast.show('Logo updated');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <Card>
+      <form
+        noValidate
+        onSubmit={handleSubmit((v) => {
+          saveCompany(v);
+          toast.show('Company details saved');
+        })}
+      >
+        <FieldGrid>
+          <Field label="Company name" error={errors.name?.message}><Input disabled={!edit} {...register('name')} /></Field>
+          <Field label="Tagline"><Input disabled={!edit} {...register('tag')} /></Field>
+          <Field label="Phone"><Input disabled={!edit} {...register('phone')} /></Field>
+          <Field label="Email" error={errors.email?.message}><Input type="email" disabled={!edit} {...register('email')} /></Field>
+          <Field label="Address" className="sm:col-span-2"><Textarea disabled={!edit} {...register('address')} /></Field>
+          <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
+            {s.company.logo && <img src={s.company.logo} alt="Current logo" className="h-16 max-w-[180px] rounded-[10px] border border-line object-contain p-1.5" />}
+            <Field label="Logo (PNG or JPG, under 300 KB)">
+              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!edit} onChange={(e) => onLogo(e.target.files?.[0])} className="mt-1 block min-h-11 text-sm" />
+            </Field>
+          </div>
+        </FieldGrid>
+        <div className="mt-4">
+          <SubmitButton disabled={!edit}>Save company details</SubmitButton>
+        </div>
+        {!edit && <p className="mt-2 text-sm text-mute">Only an admin can change these details.</p>}
+      </form>
+    </Card>
+  );
+}
+
+// ---------- GST and billing ----------
+
+const billingSchema = z.object({
+  gstin: z.string(),
+  gstPrefix: z.string().trim().min(1, 'Enter a prefix.').max(4, 'Up to 4 characters.'),
+  billPrefix: z.string().trim().min(1, 'Enter a prefix.').max(4, 'Up to 4 characters.'),
+  terms: z.string(),
+});
+type BillingValues = z.infer<typeof billingSchema>;
+
+function BillingTab() {
+  const s = useDb();
+  const { can } = useAccess();
+  const toast = useToast();
+  const [serverError, setServerError] = useState<string | null>(null);
+  const edit = can('setup', 2);
+  const { register, handleSubmit, formState: { errors } } = useForm<BillingValues>({
+    resolver: zodResolver(billingSchema),
+    defaultValues: { gstin: s.company.gstin, gstPrefix: s.company.gstPrefix, billPrefix: s.company.billPrefix, terms: s.company.terms },
+  });
+  return (
+    <Card>
+      <form
+        noValidate
+        onSubmit={handleSubmit((v) => {
+          const err = saveBilling(v);
+          if (err) return setServerError(err);
+          setServerError(null);
+          toast.show('Settings saved');
+        })}
+      >
+        <FieldGrid cols="sm:grid-cols-3">
+          <Field label="GSTIN"><Input className="uppercase" maxLength={15} disabled={!edit} {...register('gstin')} /></Field>
+          <Field label="GST bill prefix" error={errors.gstPrefix?.message}><Input maxLength={4} disabled={!edit} {...register('gstPrefix')} /></Field>
+          <Field label="Without GST bill prefix" error={errors.billPrefix?.message}><Input maxLength={4} disabled={!edit} {...register('billPrefix')} /></Field>
+          <Field label="Terms printed on the bill" className="sm:col-span-3"><Textarea disabled={!edit} {...register('terms')} /></Field>
+        </FieldGrid>
+        {serverError && <p role="alert" className="mt-3 font-semibold text-bad">{serverError}</p>}
+        <p className="mt-3 text-sm text-mute">
+          Each bill type has its own number series. Accountant to confirm when “Without GST” may be used (PDF p.8).
+        </p>
+        <div className="mt-4"><SubmitButton disabled={!edit}>Save billing settings</SubmitButton></div>
+      </form>
+    </Card>
+  );
+}
+
+// ---------- WhatsApp ----------
+
+const waSchema = z.object({
+  months: z.string().refine((v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 24, 'Enter 1 to 24 months.'),
+  time: z.string().regex(/^\d{2}:\d{2}$/, 'Choose a time.'),
+  phoneId: z.string(),
+  template: z.string().min(1, 'Enter the approved template name.'),
+  text: z.string().min(1, 'Enter the message text.'),
+  ready: z.boolean(),
+});
+type WaValues = z.infer<typeof waSchema>;
+
+function WhatsAppTab() {
+  const s = useDb();
+  const { can } = useAccess();
+  const toast = useToast();
+  const edit = can('setup', 2);
+  const { register, handleSubmit, formState: { errors } } = useForm<WaValues>({
+    resolver: zodResolver(waSchema),
+    defaultValues: { months: String(s.wa.months), time: s.wa.time, phoneId: s.wa.phoneId, template: s.wa.template, text: s.wa.text, ready: s.wa.ready },
+  });
+  return (
+    <Card>
+      <form
+        noValidate
+        onSubmit={handleSubmit((v) => {
+          saveWa({ ...v, months: Number(v.months) });
+          toast.show('Settings saved');
+        })}
+      >
+        <FieldGrid>
+          <Field label="Send reminder after (months)" error={errors.months?.message}><Input type="number" min={1} max={24} disabled={!edit} {...register('months')} /></Field>
+          <Field label="Send time (India time)" error={errors.time?.message}><Input type="time" disabled={!edit} {...register('time')} /></Field>
+          <Field label="Phone number ID from Meta" hint="Added when the shop goes live (PDF p.1)."><Input placeholder="Added when we go live" disabled={!edit} {...register('phoneId')} /></Field>
+          <Field label="Approved template name" error={errors.template?.message}><Input disabled={!edit} {...register('template')} /></Field>
+          <Field label="Message text" error={errors.text?.message} className="sm:col-span-2"><Textarea className="min-h-[120px]" disabled={!edit} {...register('text')} /></Field>
+          <p className="text-sm text-mute sm:col-span-2">
+            {'{{1}}'} customer name, {'{{2}}'} shop name, {'{{3}}'} last checkup date, {'{{4}}'} shop phone. Meta must approve any change to the text. The access token is kept on the server, never on this screen.
+          </p>
+          <div className="sm:col-span-2"><Check label="Also tell customers when glasses are ready" disabled={!edit} {...register('ready')} /></div>
+        </FieldGrid>
+        <div className="mt-4"><SubmitButton disabled={!edit}>Save WhatsApp settings</SubmitButton></div>
+      </form>
+    </Card>
+  );
+}
+
+// ---------- Masters ----------
+
+const LIST_LABEL: Record<ListKey, string> = {
+  conditions: 'Eye conditions',
+  expenses: 'Expense types',
+  brands: 'Brands',
+  modes: 'Payment modes',
+  purposes: 'Visit purposes',
+};
+type ListKey = 'conditions' | 'expenses' | 'brands' | 'modes' | 'purposes';
+const LIST_NOUN: Record<ListKey, string> = {
+  conditions: 'eye condition',
+  expenses: 'expense type',
+  brands: 'brand',
+  modes: 'payment mode',
+  purposes: 'visit purpose',
+};
+
+function MastersTab() {
+  const s = useDb();
+  const { can } = useAccess();
+  const edit = can('setup', 2);
+  const [catModal, setCatModal] = useState<{ open: boolean; name?: string }>({ open: false });
+  const [listAdd, setListAdd] = useState<ListKey | null>(null);
+  return (
+    <>
+      <Card
+        title="Item categories, HSN and GST"
+        action={edit && <Button small icon="plus" onClick={() => setCatModal({ open: true })}>Add</Button>}
+        className="mb-4"
+      >
+        <Table
+          heads={['Category', 'HSN or SAC', 'GST', '']}
+          rows={s.masters.categories.map((c) => [
+            <b>{c.name}</b>,
+            c.hsn,
+            `${c.gst}%`,
+            edit ? <Button small onClick={() => setCatModal({ open: true, name: c.name })}>Edit</Button> : '',
+          ])}
+        />
+        <p className="mt-2 text-[13px] text-mute">Products in a category take the category's HSN code and rate. Old bills keep the rate they were saved with (PDF p.5).</p>
+      </Card>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {(Object.keys(LIST_LABEL) as ListKey[]).map((key) => (
+          <Card key={key} title={LIST_LABEL[key]} action={edit && <Button small icon="plus" onClick={() => setListAdd(key)}>Add</Button>}>
+            <ul className="grid">
+              {s.masters[key].map((x, i) => (
+                <li key={x} className="flex items-center gap-3 border-b border-line2 py-2.5 last:border-0">
+                  <span className="flex-1">{x}</span>
+                  {edit && (
+                    <TextButton
+                      aria-label={`Remove ${x}`}
+                      onClick={() => {
+                        const err = removeMaster(key, i);
+                        if (err) alert(err);
+                      }}
+                    >
+                      Remove
+                    </TextButton>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ))}
+      </div>
+      <CategoryModal open={catModal.open} name={catModal.name} onClose={() => setCatModal({ open: false })} />
+      <ListAddModal listKey={listAdd} onClose={() => setListAdd(null)} />
+    </>
+  );
+}
+
+const catSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a name.'),
+  hsn: z.string().trim(),
+  gst: z.enum(['0', '5', '18', '40']),
+});
+type CatValues = z.infer<typeof catSchema>;
+
+function CategoryModal({ open, name, onClose }: { open: boolean; name?: string; onClose: () => void }) {
+  const s = useDb();
+  const toast = useToast();
+  const [serverError, setServerError] = useState<string | null>(null);
+  const existing = s.masters.categories.find((c) => c.name === name);
+  const defaults: CatValues = { name: existing?.name ?? '', hsn: existing?.hsn ?? '', gst: String(existing?.gst ?? 5) as CatValues['gst'] };
+  const { register, handleSubmit, reset, formState: { errors } } = useForm<CatValues>({ resolver: zodResolver(catSchema), defaultValues: defaults });
+  useEffect(() => {
+    if (open) {
+      reset(defaults);
+      setServerError(null);
+    }
+  }, [open, name]);
+  return (
+    <FormModal
+      open={open}
+      onClose={onClose}
+      title={existing ? 'Edit category' : 'Add category'}
+      submitLabel="Save category"
+      error={serverError ?? errors.name?.message ?? null}
+      onSubmit={() =>
+        void handleSubmit((v) => {
+          const err = saveCategory({ name: v.name, hsn: v.hsn, gst: Number(v.gst) }, existing?.name);
+          if (err) return setServerError(err);
+          toast.show('Category saved');
+          onClose();
+        })()
+      }
+    >
+      <FieldGrid>
+        <Field label="Name"><Input readOnly={!!existing} {...register('name')} /></Field>
+        <Field label="HSN or SAC code"><Input {...register('hsn')} /></Field>
+        <Field label="GST %">
+          <Select {...register('gst')}>
+            {['0', '5', '18', '40'].map((g) => (
+              <option key={g} value={g}>{g}</option>
+            ))}
+          </Select>
+        </Field>
+      </FieldGrid>
+      {existing && <p className="mt-3 text-sm text-mute">Items in this category take the new code and rate. Old bills do not change.</p>}
+    </FormModal>
+  );
+}
+
+const listSchema = z.object({ name: z.string().trim().min(1, 'Enter a name.') });
+
+function ListAddModal({ listKey, onClose }: { listKey: ListKey | null; onClose: () => void }) {
+  const toast = useToast();
+  const [serverError, setServerError] = useState<string | null>(null);
+  const { register, handleSubmit, reset, formState: { errors } } = useForm<{ name: string }>({ resolver: zodResolver(listSchema), defaultValues: { name: '' } });
+  useEffect(() => {
+    if (listKey) {
+      reset({ name: '' });
+      setServerError(null);
+    }
+  }, [listKey, reset]);
+  return (
+    <FormModal
+      open={!!listKey}
+      onClose={onClose}
+      title={`Add ${listKey ? LIST_NOUN[listKey] : ''}`}
+      submitLabel="Add"
+      error={serverError ?? errors.name?.message ?? null}
+      onSubmit={() =>
+        void handleSubmit((v) => {
+          if (!listKey) return;
+          const err = addMaster(listKey, v.name);
+          if (err) return setServerError(err);
+          toast.show('Added');
+          onClose();
+        })()
+      }
+    >
+      <Field label="Name"><Input {...register('name')} /></Field>
+    </FormModal>
+  );
+}
+
+// ---------- Users ----------
+
+const userSchema = (isNew: boolean) =>
+  z.object({
+    name: z.string().trim().min(1, 'Enter a name.'),
+    role: z.string().min(1, 'Choose a role.'),
+    pin: isNew
+      ? z.string().regex(/^\d{4}$/, 'The PIN must be exactly 4 digits.')
+      : z.string().refine((v) => v === '' || /^\d{4}$/.test(v), 'The PIN must be exactly 4 digits.'),
+    active: z.boolean(),
+  });
+
+function UsersTab() {
+  const s = useDb();
+  const { can } = useAccess();
+  const edit = can('setup', 2);
+  const [modal, setModal] = useState<{ open: boolean; id?: string }>({ open: false });
+  return (
+    <Card
+      title="Users"
+      action={edit && <Button small variant="primary" icon="plus" onClick={() => setModal({ open: true })}>Add user</Button>}
+    >
+      <p className="mb-2 text-mute">Staff sign in with their name and a 4-digit PIN. No email or password is needed.</p>
+      <Table
+        heads={['Name', 'Role', 'Status', '']}
+        rows={s.users.map((u) => [
+          <b>{u.name}</b>,
+          s.roles.find((r) => r.id === u.role)?.name ?? '',
+          <Status label={u.active ? 'Active' : 'Inactive'} />,
+          edit ? <Button small onClick={() => setModal({ open: true, id: u.id })}>Edit</Button> : '',
+        ])}
+      />
+      <UserFormModal open={modal.open} userId={modal.id} onClose={() => setModal({ open: false })} />
+    </Card>
+  );
+}
+
+type UserValues = { name: string; role: string; pin: string; active: boolean };
+
+function UserFormModal({ open, userId, onClose }: { open: boolean; userId?: string; onClose: () => void }) {
+  const s = useDb();
+  const toast = useToast();
+  const [serverError, setServerError] = useState<string | null>(null);
+  const u = s.users.find((x) => x.id === userId);
+  const schema = userSchema(!u);
+  const defaults: UserValues = { name: u?.name ?? '', role: u?.role ?? ROLE_IDS.billing, pin: '', active: u ? u.active : true };
+  const { register, handleSubmit, reset, formState: { errors } } = useForm<UserValues>({ resolver: zodResolver(schema), defaultValues: defaults });
+  useEffect(() => {
+    if (open) {
+      reset(defaults);
+      setServerError(null);
+    }
+  }, [open, userId]);
+  return (
+    <FormModal
+      open={open}
+      onClose={onClose}
+      title={u ? 'Edit user' : 'Add user'}
+      submitLabel="Save user"
+      error={serverError ?? Object.values(errors).find((e) => e?.message)?.message ?? null}
+      onSubmit={() =>
+        void handleSubmit((v) => {
+          const err = saveUser(v, u?.id);
+          if (err) return setServerError(err);
+          toast.show('User saved');
+          onClose();
+        })()
+      }
+    >
+      <FieldGrid>
+        <Field label="Name"><Input {...register('name')} /></Field>
+        <Field label="Role">
+          <Select {...register('role')}>
+            {s.roles.map((r) => (
+              <option key={r.id} value={r.id}>{r.name}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label={u ? 'New PIN (leave empty to keep)' : '4-digit PIN'} error={errors.pin?.message}>
+          <Input type="password" inputMode="numeric" maxLength={4} autoComplete="new-password" {...register('pin')} />
+        </Field>
+        <div className="flex items-end">
+          <Check label="Can sign in" {...register('active')} />
+        </div>
+      </FieldGrid>
+    </FormModal>
+  );
+}
+
+// ---------- Roles ----------
+
+const LEVELS: Level[] = [0, 1, 2];
+
+function RolesTab() {
+  const s = useDb();
+  const { can } = useAccess();
+  const toast = useToast();
+  const edit = can('setup', 2);
+  const [roleId, setRoleId] = useState<string>(ROLE_IDS.billing);
+  const [adding, setAdding] = useState(false);
+  const role = s.roles.find((r) => r.id === roleId) ?? s.roles[0];
+  const isAdmin = role?.id === ROLE_IDS.admin;
+  return (
+    <Card
+      title="What each role can do"
+      action={edit && <Button small variant="primary" icon="plus" onClick={() => setAdding(true)}>Add role</Button>}
+    >
+      <div className="mb-3">
+        <Chips value={role?.id ?? ''} options={s.roles.map((r) => r.id)} onChange={setRoleId} label="Role" />
+      </div>
+      <p className="mb-3 text-mute">
+        {role ? s.roles.find((r) => r.id === role.id)?.name : ''}
+        {isAdmin ? '. Admin always has full access.' : ''}
+      </p>
+      <Table
+        heads={['Module', 'Access']}
+        rows={MODULES.map((m) => [
+          <b>{m.label}</b>,
+          <Select
+            aria-label={`${m.label} access`}
+            className="max-w-[200px]"
+            disabled={isAdmin || !edit}
+            value={role?.perms[m.key] ?? 0}
+            onChange={(e) => {
+              setRolePerm(role!.id, m.key as ModuleKey, Number(e.target.value) as Level);
+              toast.show('Access updated');
+            }}
+          >
+            {LEVELS.map((lv) => (
+              <option key={lv} value={lv}>{LEVEL_LABELS[lv]}</option>
+            ))}
+          </Select>,
+        ])}
+      />
+      <RoleAddModal open={adding} onClose={() => setAdding(false)} onSaved={(id) => setRoleId(id)} />
+    </Card>
+  );
+}
+
+function RoleAddModal({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: (id: string) => void }) {
+  const toast = useToast();
+  const [serverError, setServerError] = useState<string | null>(null);
+  const { register, handleSubmit, reset, formState: { errors } } = useForm<{ name: string }>({ resolver: zodResolver(listSchema), defaultValues: { name: '' } });
+  useEffect(() => {
+    if (open) {
+      reset({ name: '' });
+      setServerError(null);
+    }
+  }, [open, reset]);
+  return (
+    <FormModal
+      open={open}
+      onClose={onClose}
+      title="Add role"
+      submitLabel="Add role"
+      error={serverError ?? errors.name?.message ?? null}
+      onSubmit={() =>
+        void handleSubmit((v) => {
+          const r = saveRole(v.name);
+          if ('error' in r) return setServerError(r.error);
+          onSaved(r.id);
+          toast.show('Role added. Choose its access below.');
+          onClose();
+        })()
+      }
+    >
+      <Field label="Role name"><Input {...register('name')} /></Field>
+    </FormModal>
+  );
+}
+
+// ---------- Devices ----------
+
+function DevicesTab() {
+  const s = useDb();
+  const toast = useToast();
+  return (
+    <Card title="Devices">
+      <p className="mb-2 text-mute">Each shop computer or phone is approved once by an admin. Staff can sign in only on approved devices (PDF p.3).</p>
+      <Table
+        heads={['Device', 'Status', '']}
+        rows={s.devices.map((d) => [
+          <b>{d.name}</b>,
+          <Pill tone={d.approved ? 'ok' : 'warn'}>{d.approved ? 'Approved' : 'Waiting'}</Pill>,
+          d.approved ? (
+            <TextButton className="text-bad" onClick={() => { setDeviceApproved(d.id, false); toast.show('Device access removed'); }}>Remove access</TextButton>
+          ) : (
+            <Button small onClick={() => { setDeviceApproved(d.id, true); toast.show('Device approved'); }}>Approve</Button>
+          ),
+        ])}
+      />
+    </Card>
+  );
+}
+
+// ---------- Audit log ----------
+
+function AuditTab() {
+  const s: DbState = useDb();
+  return (
+    <Card title="Audit log" action={<span className="text-[13px] text-mute">Read-only</span>}>
+      <Table
+        heads={['When', 'User', 'Action', 'Record']}
+        rows={s.audit.slice(0, 200).map((a) => {
+          const d = new Date(a.at);
+          const when = `${fmtDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)} ${time12(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)}`;
+          return [when, a.user, a.action, a.record];
+        })}
+        empty="No changes recorded yet."
+      />
+    </Card>
+  );
+}
