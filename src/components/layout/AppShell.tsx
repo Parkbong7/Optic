@@ -5,7 +5,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { Icon } from '../ui/Icon';
 import { initials } from '../../lib/format';
 import { MODULES, hasAccess } from '../../lib/permissions';
-import { currentRole, currentUser, logout, useDb } from '../../data/store';
+import { currentRole, currentUser, isLive, logout, useDb } from '../../data/store';
 import { dueList } from '../../lib/domain';
 import type { DbState } from '../../types';
 
@@ -130,7 +130,11 @@ export function AppShell() {
         </div>
         <main className="mx-auto max-w-[1440px] px-4 pt-6 pb-16 sm:px-6 lg:px-9">
           <Outlet />
-          <p className="mt-7 text-[13px] text-mute">Demo with sample customers and figures. Changes stay in this browser only.</p>
+          <p className="mt-7 text-[13px] text-mute">
+            {isLive
+              ? `${s.company.name || 'Shop'} · Saved on the server and shared by every approved device.`
+              : 'Demo with sample customers and figures. Changes stay in this browser only.'}
+          </p>
         </main>
       </div>
     </div>

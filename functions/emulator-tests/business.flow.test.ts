@@ -1,0 +1,132 @@
+// End-to-end checks of phases 2 to 4 on the emulators: a checkup sets the next checkup date,
+// stock comes in, a bill takes stock, numbers itself and makes a lens order, a balance is
+// collected, a cancelled bill returns its stock, and daily totals add up.
+// Run with `npm run test:flow`.
+
+import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
+import { connectAuthEmulator, getAuth, signInWithCustomToken } from 'firebase/auth';
+import { addDoc, collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const PROJECT = 'demo-optics-flow';
+const device = 'c'.repeat(32);
+let app: FirebaseApp;
+const fs = () => getFirestore(app);
+const fn = <O = any>(name: string) => (data: unknown) => httpsCallable<unknown, O>(getFunctions(app, 'asia-south1'), name)(data).then((r) => r.data);
+const errCode = (p: Promise<unknown>) => p.then(() => 'ok', (e: { code?: string }) => e.code);
+const rid = () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+const todayIst = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+
+async function waitFor<T>(read: () => Promise<T>, ok: (v: T) => boolean, ms = 15000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await read();
+    if (ok(v) || Date.now() > end) return v;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+beforeAll(async () => {
+  await fetch(`http://127.0.0.1:8080/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
+  await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${PROJECT}/accounts`, { method: 'DELETE' });
+  app = initializeApp({ apiKey: 'fake-key', projectId: PROJECT, authDomain: `${PROJECT}.firebaseapp.com` }, 'business');
+  connectAuthEmulator(getAuth(app), 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(fs(), '127.0.0.1', 8080);
+  connectFunctionsEmulator(getFunctions(app, 'asia-south1'), '127.0.0.1', 5001);
+  const { token } = await fn<{ token: string }>('setupShop')({ setupCode: 'emulator-setup', deviceId: device, shopName: 'Clear View', adminName: 'Meera', pin: '2468' });
+  await signInWithCustomToken(getAuth(app), token);
+  await setDoc(doc(fs(), 'settings/company'), { name: 'Clear View', gstPrefix: 'INV', billPrefix: 'BIL' }, { merge: true });
+  await setDoc(doc(fs(), 'settings/whatsapp'), { months: 6 }, { merge: true });
+  await setDoc(doc(fs(), 'suppliers/s1'), { name: 'Vision Lab', items: 'Lenses', phone: '' });
+});
+
+afterAll(async () => {
+  if (app) await deleteApp(app);
+});
+
+describe('customers and checkups (phase 2)', () => {
+  it('a saved checkup sets the next checkup six months later, and the WhatsApp phone', async () => {
+    await setDoc(doc(fs(), 'customers/c1'), { name: 'Asha Rao', phone: '+91 98765 43210', born: 1988, city: 'Chennai', optIn: true, since: '2026-01-01', note: '', branchId: 'main' });
+    await setDoc(doc(fs(), 'eyeExams/e1'), { cust: 'c1', date: '2026-07-08', R: { sph: -1 }, L: { sph: -1.25 } });
+    const c = await waitFor(() => getDoc(doc(fs(), 'customers/c1')), (d) => !!d.get('nextCheckup') && !!d.get('waPhone'));
+    expect(c.get('lastCheckup')).toBe('2026-07-08');
+    expect(c.get('nextCheckup')).toBe('2027-01-08');
+    expect(c.get('waPhone')).toBe('919876543210');
+  });
+});
+
+describe('stock and bills (phase 3)', () => {
+  it('stock comes in only through the server, which keeps the quantity', async () => {
+    await setDoc(doc(fs(), 'products/frame'), { sku: 'F1', name: 'Frame A', cat: 'Frames', brand: '', cost: 600, price: 1500, min: 1, hsn: '9003', gst: 5, expiry: '' });
+    await setDoc(doc(fs(), 'products/lens'), { sku: 'L1', name: 'Blue-cut lens', cat: 'Single vision lenses', brand: '', cost: 400, price: 1000, min: 2, hsn: '9001', gst: 5, expiry: '' });
+    await fn('stockMove')({ requestId: rid(), productId: 'frame', type: 'Opening', qty: 3, cost: 600 });
+    await fn('stockMove')({ requestId: rid(), productId: 'lens', type: 'Purchase', qty: 10, cost: 420, sup: 'Vision Lab' });
+    expect((await getDoc(doc(fs(), 'products/frame'))).get('qty')).toBe(3);
+    const lens = await getDoc(doc(fs(), 'products/lens'));
+    expect(lens.get('qty')).toBe(10);
+    expect(lens.get('cost')).toBe(420);
+    expect(await errCode(fn('stockMove')({ requestId: rid(), productId: 'frame', type: 'Damage', qty: 4 }))).toBe('functions/failed-precondition');
+  });
+
+  let billId = '';
+  it('a bill gets the next number, takes stock, records the advance and makes lens orders', async () => {
+    const requestId = rid();
+    const cart = { cust: 'c1', lines: [{ p: 'frame', qty: 1, price: 1500 }, { p: 'lens', qty: 2, price: 1000 }], disc: '100', dt: '₹', pay: 'Advance', adv: '1000', mode: 'UPI', lab: true, due: '' };
+    const r = await fn<{ id: string; no: string }>('createInvoice')({ requestId, gst: true, ...cart });
+    billId = r.id;
+    expect(r.no).toMatch(/^INV\/\d\d-\d\d\/0001$/);
+    // The same request sent again (a dropped connection) does not make a second bill.
+    expect(await fn('createInvoice')({ requestId, gst: true, ...cart })).toEqual(r);
+    const inv = (await getDoc(doc(fs(), `invoices/${r.id}`))).data()!;
+    // 3500 - 100 discount = 3400 taxable, 5% GST = 170, total 3570.
+    expect(inv).toMatchObject({ taxable: 3400, tax: 170, total: 3570, gst: true, cancelled: false, by: 'Meera' });
+    expect(inv.pays).toEqual([{ date: todayIst(), amt: 1000, mode: 'UPI' }]);
+    expect((await getDoc(doc(fs(), 'products/frame'))).get('qty')).toBe(2);
+    expect((await getDoc(doc(fs(), 'products/lens'))).get('qty')).toBe(8);
+    const orders = await getDocs(query(collection(fs(), 'lensOrders'), where('invoiceId', '==', r.id)));
+    expect(orders.size).toBe(2);
+    expect(orders.docs[0]?.data()).toMatchObject({ cust: 'c1', status: 'Ordered', lab: 'Vision Lab', item: 'Blue-cut lens' });
+  });
+
+  it('bills without GST use their own number series', async () => {
+    const r = await fn<{ no: string }>('createInvoice')({ requestId: rid(), gst: false, cust: '', lines: [{ p: 'frame', qty: 1, price: 1500 }], disc: '', dt: '₹', pay: 'Full', adv: '', mode: 'Cash', lab: false, due: '' });
+    expect(r.no).toMatch(/^BIL\/\d\d-\d\d\/0001$/);
+  });
+
+  it('refuses to sell more than is in stock', async () => {
+    const r = fn('createInvoice')({ requestId: rid(), gst: true, cust: '', lines: [{ p: 'frame', qty: 5, price: 1500 }], disc: '', dt: '₹', pay: 'Full', adv: '', mode: 'Cash', lab: false, due: '' });
+    expect(await errCode(r)).toBe('functions/failed-precondition');
+  });
+
+  it('collects the balance, but not more than is due', async () => {
+    expect(await errCode(fn('collectPayment')({ invoiceId: billId, amt: 5000, mode: 'Cash' }))).toBe('functions/invalid-argument');
+    expect(await fn('collectPayment')({ invoiceId: billId, amt: 2570, mode: 'Cash' })).toEqual({ balance: 0 });
+  });
+
+  it('a lens order moves one step at a time; the browser cannot skip steps', async () => {
+    const o = (await getDocs(query(collection(fs(), 'lensOrders'), where('invoiceId', '==', billId)))).docs[0]!;
+    await updateDoc(o.ref, { status: 'In lab' });
+    expect(await errCode(updateDoc(o.ref, { status: 'Delivered' }))).toBe('permission-denied');
+  });
+
+  it('a cancelled bill keeps its number and returns its stock', async () => {
+    expect(await errCode(fn('cancelInvoice')({ invoiceId: billId, reason: '' }))).toBe('functions/invalid-argument');
+    await fn('cancelInvoice')({ invoiceId: billId, reason: 'Customer changed mind' });
+    const inv = (await getDoc(doc(fs(), `invoices/${billId}`))).data()!;
+    expect(inv).toMatchObject({ cancelled: true, why: 'Customer changed mind' });
+    expect((await getDoc(doc(fs(), 'products/frame'))).get('qty')).toBe(2); // 3 - 1 - 1 (cash bill) + 1 back
+    expect((await getDoc(doc(fs(), 'products/lens'))).get('qty')).toBe(10);
+    expect(await errCode(fn('cancelInvoice')({ invoiceId: billId, reason: 'again' }))).toBe('functions/failed-precondition');
+  });
+});
+
+describe('expenses and daily totals (phase 4)', () => {
+  it("today's totals leave the cancelled bill out and count the cash bill", async () => {
+    await addDoc(collection(fs(), 'expenses'), { cat: 'Tea', amt: 120, date: todayIst(), status: 'Paid', mode: 'Cash', note: '', repeat: false, branchId: 'main' });
+    await fn('rebuildTotals')({ from: todayIst(), to: todayIst() });
+    const t = (await getDoc(doc(fs(), `dailyTotals/${todayIst()}`))).data()!;
+    // Left: the cash bill without GST (1500). Cancelled: the GST bill, and its payments.
+    expect(t).toMatchObject({ bills: 1, gstBills: 0, cancelled: 1, sales: 1500, cogs: 600, grossProfit: 900, collected: 1500, expensesPaid: 120 });
+  });
+});

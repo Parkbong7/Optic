@@ -1,0 +1,30 @@
+{
+  "name": "optics-crm-functions",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "serve": "npm run build && firebase emulators:start --only functions,firestore,storage",
+    "deploy": "firebase deploy --only functions",
+    "test:rules": "firebase emulators:exec --only firestore,storage --project demo-optics-rules \"vitest run -c vitest.rules.config.ts\"",
+    "test:flow": "npm run build && firebase emulators:exec --only auth,firestore,functions --project demo-optics-flow \"vitest run -c vitest.flow.config.ts\""
+  },
+  "dependencies": {
+    "@google-cloud/firestore": "^9.4.1",
+    "firebase-admin": "^14.7.0",
+    "firebase-functions": "^7.4.1"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@types/node": "^22.20.8",
+    "firebase": "^13.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

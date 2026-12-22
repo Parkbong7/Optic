@@ -1,0 +1,33 @@
+rules_version = '2';
+
+// File rules. Rights come from the same user and role documents as the database rules.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function me() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+    function can(module, lvl) {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && me().active == true
+        && firestore.get(/databases/(default)/documents/roles/$(me().role)).data.perms[module] >= lvl;
+    }
+
+    // Shop logo (Settings, Company). Shown on bills and in the menu.
+    match /branding/{file} {
+      allow read: if request.auth != null;
+      allow write: if can('setup', 2)
+        && request.resource.contentType.matches('image/(png|jpeg|webp)')
+        && request.resource.size < 300 * 1024;
+    }
+
+    // Bill PDFs saved by the app before "Send on WhatsApp"; the sendBill function reads them.
+    match /bills/{file} {
+      allow read: if can('invoices', 2);
+      allow write: if can('invoices', 2)
+        && request.resource.contentType == 'application/pdf'
+        && request.resource.size < 5 * 1024 * 1024;
+    }
+  }
+}

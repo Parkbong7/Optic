@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "shifa-test-f1895",
+    "live": "shifa-live"
+  }
+}

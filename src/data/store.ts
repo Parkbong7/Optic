@@ -1,14 +1,18 @@
 // Frontend data layer. Everything the UI reads or changes goes through this file.
 //
-// TODAY: state lives in this browser (localStorage), so the demo runs with no backend.
-// LATER: each exported action keeps its signature; its body is replaced by a call to the
-// Cloud Function or Firestore write named in the Plan PDF (p.4). Bill numbers, stock moves,
-// PIN checks and WhatsApp sends belong on the server (PDF p.4), so their demo versions here
-// are UI simulations only and are labelled as such in the interface.
+// Two modes (src/lib/firebase.ts):
+// DEMO (no Firebase settings): all state lives in this browser (localStorage).
+// LIVE (Firebase settings present): everything comes from Firebase (src/data/live.ts).
+// Plain records (customers, checkups, visits, items, settings, expenses): each action checks and
+// updates the screen here first, then writes the same record to Firestore, and the server's copy
+// flows back in. Server work (bills, payments, cancellations, stock moves, PINs, WhatsApp): the
+// action calls a Cloud Function and the result arrives through the live copy. Only the billing
+// cart stays in this browser.
 
 import { useSyncExternalStore } from 'react';
 import { calc, discountOf, isLensProduct, nextBillNumber, stockAt } from '../lib/billing';
 import { addDays, digits, today } from '../lib/format';
+import { LIVE } from '../lib/firebase';
 import { ROLE_IDS, seedState } from './seed';
 import {
   MODULE_KEYS,
@@ -30,7 +34,7 @@ import {
   User,
 } from '../types';
 
-const DB_KEY = 'optical-crm-demo-v1';
+const DB_KEY = LIVE ? 'optical-crm-live-local-v1' : 'optical-crm-demo-v1';
 const DEVICE_KEY = 'optical-crm-device-id';
 const SESSION_KEY = 'optical-crm-session-user';
 export const PIN_MAX_FAILS = 5;
@@ -57,12 +61,50 @@ function device(): string {
 }
 export const currentDeviceId = device();
 
+/** Live mode: sample settings and masters as defaults, no sample people, customers or bills. */
+function liveStart(): DbState {
+  const s = seedState(device(), 'This browser');
+  return {
+    ...s,
+    company: { ...s.company, name: '', logo: '', gstin: '', phone: '', email: '', address: '' },
+    roles: [],
+    users: [],
+    devices: [],
+    suppliers: [],
+    customers: [],
+    exams: [],
+    appts: [],
+    products: [],
+    moves: [],
+    invoices: [],
+    orders: [],
+    expenses: [],
+    msgs: [],
+    audit: [],
+    cart: null,
+  };
+}
+
 function load(): DbState {
+  if (LIVE) {
+    try {
+      const raw = localStorage.getItem(DB_KEY);
+      // Only the browser-only slices are kept; phase 1 data always comes fresh from the server.
+      if (raw) return { ...liveStart(), ...pickLocal(JSON.parse(raw) as DbState) };
+    } catch {
+      /* start empty */
+    }
+    return liveStart();
+  }
   try {
     const raw = localStorage.getItem(DB_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DbState;
-      if (parsed?.customers && parsed?.roles) return parsed;
+      if (parsed?.customers && parsed?.roles) {
+        // Saved before the pickup and bill templates existed: fill in the new settings.
+        parsed.wa = { ...seedState(device(), 'This browser').wa, ...parsed.wa };
+        return parsed;
+      }
     }
   } catch {
     /* fall through to fresh demo data */
@@ -70,9 +112,15 @@ function load(): DbState {
   return seedState(device(), 'This browser');
 }
 
+/** What stays in this browser in live mode: the billing cart being built. */
+function pickLocal(s: DbState): Partial<DbState> {
+  const LOCAL_KEYS = ['cart'] as const;
+  return Object.fromEntries(LOCAL_KEYS.filter((k) => s[k] !== undefined).map((k) => [k, s[k]])) as Partial<DbState>;
+}
+
 function persist(): void {
   try {
-    localStorage.setItem(DB_KEY, JSON.stringify(state));
+    localStorage.setItem(DB_KEY, JSON.stringify(LIVE ? pickLocal(state) : state));
   } catch {
     /* storage full or blocked: the demo keeps working in memory */
   }
@@ -96,7 +144,10 @@ export function useDb(): DbState {
 function commit(change: (draft: DbState) => void, audit?: { action: string; record: string }): void {
   const next = structuredClone(state);
   change(next);
-  if (audit) {
+  if (audit && LIVE) {
+    const name = currentUser(next)?.name ?? '';
+    toLive((m) => m.audit(name, audit.action, audit.record));
+  } else if (audit) {
     const user = next.users.find((u) => u.id === session());
     next.audit.unshift({
       id: 'l' + ++next.id,
@@ -112,11 +163,97 @@ function commit(change: (draft: DbState) => void, audit?: { action: string; reco
   listeners.forEach((fn) => fn());
 }
 
-const nid = (draft: DbState, prefix: string) => prefix + ++draft.id;
+/** New record IDs. Live: random, so two shop devices adding records at once never clash. */
+const nid = (draft: DbState, prefix: string) =>
+  LIVE ? prefix + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('') : prefix + ++draft.id;
+
+// ---------- live mode plumbing ----------
+
+type LiveModule = typeof import('./live');
+/** The Firebase module, loaded only in live mode. */
+const liveModule: Promise<LiveModule> | null = LIVE ? import('./live') : null;
+
+/** Session in live mode: who Firebase says is signed in, and whether their data has arrived. */
+let liveSession: { uid: string | null; ready: boolean; checked: boolean } = { uid: null, ready: false, checked: false };
+
+const errorListeners = new Set<(message: string) => void>();
+/** Server errors that happen after an action returned (a refused write, a lost connection). */
+export function onDataError(fn: (message: string) => void): () => void {
+  errorListeners.add(fn);
+  return () => errorListeners.delete(fn);
+}
+function reportError(e: unknown): void {
+  void liveModule?.then((m) => errorListeners.forEach((fn) => fn(m.errorText(e))));
+}
+
+/** Sends a change to Firebase after the screen has been updated. Errors reach onDataError. */
+function toLive(write: (m: LiveModule) => Promise<unknown>): void {
+  if (!liveModule) return;
+  liveModule.then(write).catch(reportError);
+}
+
+type Plain = Parameters<LiveModule['put']>[0];
+type SliceOf = { customers: 'customers'; eyeExams: 'exams'; appointments: 'appts'; products: 'products'; suppliers: 'suppliers'; expenses: 'expenses' };
+const SLICE: SliceOf = { customers: 'customers', eyeExams: 'exams', appointments: 'appts', products: 'products', suppliers: 'suppliers', expenses: 'expenses' };
+
+/** Live: writes the record with this ID, as it now is on screen, to Firestore. */
+function putLive(col: Plain, id: string): void {
+  if (!LIVE) return;
+  const rec = (state[SLICE[col]] as { id: string }[]).find((x) => x.id === id);
+  if (rec) toLive((m) => m.put(col, rec));
+}
+
+/** Live: runs a Cloud Function; returns its error in plain words, or null. */
+async function callLive(fn: (m: LiveModule) => Promise<unknown>): Promise<string | null> {
+  const m = await (liveModule as Promise<LiveModule>);
+  try {
+    await fn(m);
+    return null;
+  } catch (e) {
+    return m.errorText(e);
+  }
+}
+
+/** Replaces state from the server without saving it in this browser. */
+function applyRemote(patch: Partial<DbState>): void {
+  state = { ...state, ...patch };
+  listeners.forEach((fn) => fn());
+}
+
+if (liveModule) {
+  liveModule
+    .then((m) =>
+      m.start(
+        {
+          apply: applyRemote,
+          session: (uid, ready) => {
+            liveSession = { uid, ready, checked: true };
+            applyRemote({});
+          },
+          error: (msg) => errorListeners.forEach((fn) => fn(msg)),
+        },
+        { company: liveStart().company, wa: state.wa, masters: state.masters },
+      ),
+    )
+    .catch(reportError);
+}
+
+/**
+ * Live mode: 'starting' until Firebase has said whether someone is signed in (a page reload),
+ * 'loading' while a signed-in user's data arrives. The demo is always 'ready'.
+ */
+export function sessionStatus(): 'starting' | 'loading' | 'ready' {
+  if (!LIVE) return 'ready';
+  if (!liveSession.checked) return 'starting';
+  return liveSession.uid && !liveSession.ready ? 'loading' : 'ready';
+}
+
+export const isLive = LIVE;
 
 // ---------- session and access ----------
 
 export function session(): string | null {
+  if (LIVE) return liveSession.ready ? liveSession.uid : null;
   try {
     return sessionStorage.getItem(SESSION_KEY);
   } catch {
@@ -180,7 +317,17 @@ export function login(userId: string, pin: string, now = Date.now()): LoginResul
   return { ok: true };
 }
 
+/** Sign-in used by the PIN screen: the server checks the PIN in live mode. */
+export async function signIn(userId: string, pin: string): Promise<LoginResult> {
+  if (liveModule) return (await liveModule).pinLogin(userId, pin);
+  return login(userId, pin);
+}
+
 export function logout(): void {
+  if (LIVE) {
+    toLive((m) => m.logout());
+    return;
+  }
   try {
     sessionStorage.removeItem(SESSION_KEY);
   } catch {
@@ -204,6 +351,16 @@ export function approveThisDeviceDemo(): void {
 }
 
 export function setDeviceApproved(deviceId: string, approved: boolean): void {
+  if (LIVE) {
+    // The function writes its own audit entry for removals; approvals are logged here.
+    const by = currentUser()?.name ?? '';
+    commit((d) => {
+      const x = d.devices.find((y) => y.id === deviceId);
+      if (x) x.approved = approved;
+    }, { action: approved ? 'Device approved' : 'Device access removed', record: state.devices.find((x) => x.id === deviceId)?.name ?? deviceId });
+    toLive((m) => m.setDeviceApproved(deviceId, approved, by));
+    return;
+  }
   commit(
     (d) => {
       const x = d.devices.find((y) => y.id === deviceId);
@@ -248,6 +405,7 @@ export function saveCustomer(input: CustomerInput, id?: string): SaveResult {
     },
     { action: id ? 'Customer edited' : 'Customer added', record: input.name.trim() },
   );
+  putLive('customers', savedId);
   return { id: savedId };
 }
 
@@ -264,13 +422,17 @@ export interface ExamInput {
 }
 
 export function saveExam(custId: string, input: ExamInput): void {
+  let id = '';
   commit(
     (d) => {
       const e: Exam = { id: nid(d, 'e'), cust: custId, ...input };
+      id = e.id;
       d.exams.push(e);
     },
     { action: 'Checkup saved', record: findName(custId) },
   );
+  // The server then sets the customer's next checkup date (functions/src/triggers.ts).
+  putLive('eyeExams', id);
 }
 
 export const findName = (id: string) => state.customers.find((c) => c.id === id)?.name ?? id;
@@ -291,17 +453,20 @@ export function saveAppt(input: ApptInput, id?: string): string | null {
     (x) => x.id !== id && x.date === input.date && x.time === input.time && !['Cancelled', 'No-show'].includes(x.status),
   );
   if (clash) return 'Another visit is booked at this time. Choose a different time.';
+  let savedId = id ?? '';
   commit(
     (d) => {
       if (id) {
         const a = d.appts.find((x) => x.id === id);
         if (a) Object.assign(a, input);
       } else {
-        d.appts.push({ id: nid(d, 'a'), status: 'Booked', ...input });
+        savedId = nid(d, 'a');
+        d.appts.push({ id: savedId, status: 'Booked', ...input });
       }
     },
     { action: id ? 'Visit changed' : 'Visit booked', record: findName(input.cust) },
   );
+  putLive('appointments', savedId);
   return null;
 }
 
@@ -313,6 +478,7 @@ export function setApptStatus(id: string, status: ApptStatus): void {
     },
     { action: 'Visit status changed', record: status },
   );
+  putLive('appointments', id);
 }
 
 // ---------- billing cart and invoices ----------
@@ -392,7 +558,9 @@ export function checkCart(cart: Cart | null): BillCheck {
  * Saves the bill. The GST choice is the last step (PDF p.3). One step: number, stock, payment,
  * and a lens order for each lens item if the lab box is ticked. Returns the new invoice id or an error.
  */
-export function createInvoice(gst: boolean): { id: string } | { error: string } {
+let savingBill = false;
+
+export async function createInvoice(gst: boolean): Promise<{ id: string } | { error: string }> {
   const cart = state.cart;
   const check = checkCart(cart);
   if (!check.ok || !cart) return { error: check.message ?? 'Add an item first.' };
@@ -400,6 +568,22 @@ export function createInvoice(gst: boolean): { id: string } | { error: string } 
   const t = calc(cart.lines, disc, gst, state.products);
   const amt = cart.pay === 'Full' ? t.total : Number(cart.adv);
   if (amt > t.total) return { error: `The advance is more than the bill total of ${t.total.toLocaleString('en-IN')}.` };
+  if (liveModule) {
+    // The server numbers the bill, takes the stock and records the payment in one step (PDF p.3).
+    // A second tap while the first is saving is refused, so one cart makes one bill.
+    if (savingBill) return { error: 'The bill is being saved. Please wait.' };
+    savingBill = true;
+    const m = await liveModule;
+    try {
+      const r = await m.createInvoice(cart, gst);
+      commit((d) => (d.cart = null));
+      return { id: r.id };
+    } catch (e) {
+      return { error: m.errorText(e) };
+    } finally {
+      savingBill = false;
+    }
+  }
   let invId = '';
   const date = today();
   commit(
@@ -452,7 +636,8 @@ export function createInvoice(gst: boolean): { id: string } | { error: string } 
   return { id: invId };
 }
 
-export function collectPayment(invoiceId: string, amt: number, mode: string): void {
+export async function collectPayment(invoiceId: string, amt: number, mode: string): Promise<string | null> {
+  if (LIVE) return callLive((m) => m.collectPayment(invoiceId, amt, mode));
   commit(
     (d) => {
       const i = d.invoices.find((x) => x.id === invoiceId);
@@ -460,10 +645,12 @@ export function collectPayment(invoiceId: string, amt: number, mode: string): vo
     },
     { action: 'Payment collected', record: state.invoices.find((x) => x.id === invoiceId)?.no ?? '' },
   );
+  return null;
 }
 
 /** Cancel with a reason. The bill is kept, stock returns, the bill leaves sales reports (PDF p.2–3). */
-export function cancelInvoice(invoiceId: string, reason: string): void {
+export async function cancelInvoice(invoiceId: string, reason: string): Promise<string | null> {
+  if (LIVE) return callLive((m) => m.cancelInvoice(invoiceId, reason));
   commit(
     (d) => {
       const i = d.invoices.find((x) => x.id === invoiceId);
@@ -477,10 +664,24 @@ export function cancelInvoice(invoiceId: string, reason: string): void {
     },
     { action: 'Bill cancelled', record: state.invoices.find((x) => x.id === invoiceId)?.no ?? '' },
   );
+  return null;
 }
 
-/** Queues a bill for WhatsApp. Nothing is sent in the demo. */
-export function queueInvoiceMessage(invoiceId: string): void {
+/** Sends a bill on WhatsApp. Live: as a PDF through the server. Demo: only logged. Returns a message for the screen. */
+export async function queueInvoiceMessage(invoiceId: string): Promise<string> {
+  if (liveModule) {
+    const inv = state.invoices.find((x) => x.id === invoiceId);
+    if (!inv) return 'Bill not found.';
+    const c = state.customers.find((x) => x.id === inv.cust);
+    const m = await liveModule;
+    try {
+      const { invoicePdf } = await import('../lib/invoicePdf');
+      const result = await m.sendBill(invoiceId, invoicePdf(inv, state.company, c));
+      return result === 'sent' ? 'Bill sent on WhatsApp.' : 'WhatsApp did not accept the bill. See the message log.';
+    } catch (e) {
+      return m.errorText(e);
+    }
+  }
   commit(
     (d) => {
       const i = d.invoices.find((x) => x.id === invoiceId);
@@ -488,6 +689,7 @@ export function queueInvoiceMessage(invoiceId: string): void {
     },
     { action: 'Bill queued for WhatsApp', record: state.invoices.find((x) => x.id === invoiceId)?.no ?? '' },
   );
+  return 'Added to the WhatsApp queue (demo, nothing is sent).';
 }
 
 // ---------- lens orders ----------
@@ -505,12 +707,15 @@ export function advanceOrder(orderId: string): OrderStatus | null {
       if (!x) return;
       x.status = next as OrderStatus;
       const c = d.customers.find((y) => y.id === x.cust);
-      if (x.status === 'Ready' && d.wa.ready && c?.optIn) {
+      // Live: the server sends the pickup message itself (functions/src/triggers.ts).
+      if (!LIVE && x.status === 'Ready' && d.wa.ready && c?.optIn) {
         d.msgs.push({ id: nid(d, 'm'), cust: x.cust, date: today(), type: 'Order ready for pickup', status: 'Queued' });
       }
     },
     { action: 'Lens order moved', record: `${o.item}: ${next}` },
   );
+  const status = next;
+  toLive((m) => m.setOrderStatus(orderId, status));
   return next;
 }
 
@@ -535,6 +740,7 @@ export function saveProduct(input: ProductInput, id?: string): string | null {
   if (dup) return 'This SKU is already used.';
   if (!input.name.trim()) return 'Enter an item name.';
   const service = input.cat === 'Services';
+  let savedId = id ?? '';
   commit(
     (d) => {
       const data = {
@@ -555,14 +761,24 @@ export function saveProduct(input: ProductInput, id?: string): string | null {
         if (p) Object.assign(p, data);
       } else {
         const p: Product = { id: nid(d, 'p'), ...data };
+        savedId = p.id;
         d.products.push(p);
-        if (input.opening > 0 && !service) {
+        if (!LIVE && input.opening > 0 && !service) {
           d.moves.push({ date: today(), p: p.id, type: 'Opening', qty: input.opening, cost: input.cost, ref: 'Opening stock' });
         }
       }
     },
     { action: id ? 'Item edited' : 'Item added', record: input.name.trim() },
   );
+  if (liveModule) {
+    const rec = state.products.find((x) => x.id === savedId);
+    const opening = !id && input.opening > 0 && !service ? input.opening : 0;
+    // The item must exist before the server can add its opening stock.
+    if (rec) toLive(async (m) => {
+      await m.put('products', rec);
+      if (opening) await m.stockMove({ productId: savedId, type: 'Opening', qty: opening, cost: input.cost });
+    });
+  }
   return null;
 }
 
@@ -575,11 +791,12 @@ export interface StockInput {
 }
 
 /** Stock in, damage or count. Quantity changes only through stock moves (PDF p.5). */
-export function addStock(productId: string, input: StockInput): string | null {
+export async function addStock(productId: string, input: StockInput): Promise<string | null> {
   const p = state.products.find((x) => x.id === productId);
   if (!p) return 'Item not found.';
   const have = stockAt(state.moves)[productId] ?? 0;
   if (input.type === 'Damage' && input.qty > have) return `Only ${have} in stock.`;
+  if (LIVE) return callLive((m) => m.stockMove({ productId, ...input }));
   commit(
     (d) => {
       const item = d.products.find((x) => x.id === productId);
@@ -604,12 +821,15 @@ export function addStock(productId: string, input: StockInput): string | null {
 
 export function saveSupplier(input: { name: string; items: string; phone: string }): string | null {
   if (!input.name.trim()) return 'Enter a name.';
+  let id = '';
   commit(
     (d) => {
-      d.suppliers.push({ id: nid(d, 's'), name: input.name.trim(), items: input.items, phone: input.phone });
+      id = nid(d, 's');
+      d.suppliers.push({ id, name: input.name.trim(), items: input.items, phone: input.phone });
     },
     { action: 'Supplier added', record: input.name.trim() },
   );
+  putLive('suppliers', id);
   return null;
 }
 
@@ -629,6 +849,9 @@ export function saveCategory(input: { name: string; hsn: string; gst: number }, 
       },
       { action: 'Category changed', record: original },
     );
+    toLive((m) => m.saveMasters(state.masters));
+    // Items in the category take its new HSN code and rate.
+    state.products.filter((p) => p.cat === original).forEach((p) => putLive('products', p.id));
     return null;
   }
   if (!input.name.trim()) return 'Enter a name.';
@@ -640,6 +863,7 @@ export function saveCategory(input: { name: string; hsn: string; gst: number }, 
     },
     { action: 'Category added', record: input.name.trim() },
   );
+  toLive((m) => m.saveMasters(state.masters));
   return null;
 }
 
@@ -652,16 +876,21 @@ export interface ExpenseInput {
   status: 'Paid' | 'Due';
   mode: string;
   note: string;
+  /** Copy it as Due on the 1st of every month (the server's nightly job). */
+  repeat?: boolean;
 }
 
 export function saveExpense(input: ExpenseInput): string | null {
   if (!(input.amt > 0)) return 'Enter an amount above zero.';
+  let id = '';
   commit(
     (d) => {
-      d.expenses.push({ id: nid(d, 'x'), ...input });
+      id = nid(d, 'x');
+      d.expenses.push({ id, ...input, repeat: !!input.repeat });
     },
     { action: 'Expense saved', record: input.cat },
   );
+  putLive('expenses', id);
   return null;
 }
 
@@ -673,9 +902,41 @@ export function markExpensePaid(id: string): void {
     },
     { action: 'Expense marked paid', record: state.expenses.find((x) => x.id === id)?.cat ?? '' },
   );
+  putLive('expenses', id);
 }
 
 // ---------- WhatsApp ----------
+
+/** "Send now" for one customer. Live: the server sends it. Returns a message for the screen. */
+export async function sendReminderNow(custId: string): Promise<string> {
+  if (liveModule) {
+    const m = await liveModule;
+    try {
+      const r = await m.sendReminderNow(custId);
+      return r === 'sent' ? 'Reminder sent.' : r === 'failed' ? 'WhatsApp did not accept it. See the message log.' : `Not sent: ${r}.`;
+    } catch (e) {
+      return m.errorText(e);
+    }
+  }
+  queueReminder(custId, 'Sent');
+  return 'Reminder marked as sent (demo)';
+}
+
+/** "Run today's reminders". Live: the same run as the 10:00 job. Returns a message for the screen. */
+export async function runRemindersNow(dueIds: string[]): Promise<string> {
+  if (liveModule) {
+    const m = await liveModule;
+    try {
+      const r = await m.runRemindersNow();
+      const skipped = Object.values(r.skipped).reduce((t, n) => t + n, 0);
+      return `${r.sent} sent, ${r.failed} failed, ${skipped} skipped${r.retried ? `, ${r.retried} tried again` : ''}.`;
+    } catch (e) {
+      return m.errorText(e);
+    }
+  }
+  runDueReminders(dueIds);
+  return dueIds.length ? `${dueIds.length} reminders marked as sent (demo)` : 'Nobody is due today.';
+}
 
 export function queueReminder(custId: string, status: 'Sent' | 'Queued' = 'Sent'): void {
   commit((d) => {
@@ -695,6 +956,7 @@ export function runDueReminders(dueIds: string[]): void {
 
 export function setWaOn(on: boolean): void {
   commit((d) => (d.wa.on = on), { action: on ? 'Reminders turned on' : 'Reminders turned off', record: 'WhatsApp' });
+  toLive((m) => m.setWaOn(on));
 }
 
 export function optOut(custId: string, optIn: boolean): void {
@@ -702,16 +964,40 @@ export function optOut(custId: string, optIn: boolean): void {
     const c = d.customers.find((x) => x.id === custId);
     if (c) c.optIn = optIn;
   });
+  toLive((m) => m.setOptIn(custId, optIn));
 }
 
 // ---------- settings and masters ----------
 
 export function saveCompany(input: Omit<DbState['company'], 'logo' | 'gstPrefix' | 'billPrefix' | 'gstin' | 'terms'>): void {
   commit((d) => Object.assign(d.company, input), { action: 'Company details saved', record: input.name });
+  toLive((m) => m.saveCompany(state.company));
 }
 
 export function saveCompanyLogo(dataUrl: string): void {
   commit((d) => (d.company.logo = dataUrl), { action: 'Logo changed', record: 'Company' });
+  toLive((m) => m.saveCompany(state.company));
+}
+
+/** Logo upload: kept inside the data in the demo, uploaded to Storage in live mode. */
+export async function uploadCompanyLogo(file: File): Promise<string | null> {
+  if (file.size > 3e5 || !/^image\/(png|jpeg|webp)$/.test(file.type)) return 'Choose a PNG or JPG under 300 KB.';
+  if (liveModule) {
+    try {
+      saveCompanyLogo(await (await liveModule).uploadLogo(file));
+      return null;
+    } catch (e) {
+      return (await liveModule).errorText(e);
+    }
+  }
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  saveCompanyLogo(url);
+  return null;
 }
 
 export function saveBilling(input: { gstin: string; gstPrefix: string; billPrefix: string; terms: string }): string | null {
@@ -720,11 +1006,13 @@ export function saveBilling(input: { gstin: string; gstPrefix: string; billPrefi
   if (!input.gstPrefix || !input.billPrefix) return 'Enter both bill prefixes.';
   if (input.gstPrefix === input.billPrefix) return 'Use two different prefixes.';
   commit((d) => Object.assign(d.company, { ...input, gstin: g }), { action: 'Billing settings saved', record: 'GST and billing' });
+  toLive((m) => m.saveCompany(state.company));
   return null;
 }
 
-export function saveWa(input: { months: number; time: string; phoneId: string; template: string; text: string; ready: boolean }): void {
+export function saveWa(input: Omit<DbState['wa'], 'on'>): void {
   commit((d) => Object.assign(d.wa, input), { action: 'WhatsApp settings saved', record: 'WhatsApp' });
+  toLive((m) => m.saveWa(state.wa));
 }
 
 export function addMaster(key: keyof Omit<Masters, 'categories'>, name: string): string | null {
@@ -732,12 +1020,14 @@ export function addMaster(key: keyof Omit<Masters, 'categories'>, name: string):
   if (!n) return 'Enter a name.';
   if (state.masters[key].some((x) => x.toLowerCase() === n.toLowerCase())) return 'This name is already in the list.';
   commit((d) => d.masters[key].push(n), { action: 'List item added', record: n });
+  toLive((m) => m.saveMasters(state.masters));
   return null;
 }
 
 export function removeMaster(key: keyof Omit<Masters, 'categories'>, index: number): string | null {
   if (state.masters[key].length < 2) return 'Keep at least one entry.';
   commit((d) => d.masters[key].splice(index, 1), { action: 'List item removed', record: key });
+  toLive((m) => m.saveMasters(state.masters));
   return null;
 }
 
@@ -750,7 +1040,20 @@ export interface UserInput {
   pin: string;
 }
 
-export function saveUser(input: UserInput, id?: string): string | null {
+/** Adds or edits a user. In live mode the server hashes the PIN and re-checks every rule. */
+export async function saveUser(input: UserInput, id?: string): Promise<string | null> {
+  const err = checkUser(input, id);
+  if (err || !liveModule) return err ?? saveUserLocal(input, id);
+  const m = await liveModule;
+  try {
+    await m.saveUser(input, id);
+    return null;
+  } catch (e) {
+    return m.errorText(e);
+  }
+}
+
+function checkUser(input: UserInput, id?: string): string | null {
   const name = input.name.trim();
   if (!name) return 'Enter a name.';
   const activeAdmins = state.users.filter((x) => x.id !== id && x.active && x.role === ROLE_IDS.admin).length + (input.active && input.role === ROLE_IDS.admin ? 1 : 0);
@@ -758,6 +1061,11 @@ export function saveUser(input: UserInput, id?: string): string | null {
   if (state.users.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) return 'Another user has this name.';
   if (!id && !/^\d{4}$/.test(input.pin)) return 'The PIN must be exactly 4 digits.';
   if (id && input.pin && !/^\d{4}$/.test(input.pin)) return 'The PIN must be exactly 4 digits.';
+  return null;
+}
+
+function saveUserLocal(input: UserInput, id?: string): string | null {
+  const name = input.name.trim();
   commit(
     (d) => {
       if (id) {
@@ -788,13 +1096,16 @@ export function saveRole(name: string): SaveResult {
   let id = '';
   commit(
     (d) => {
-      id = nid(d, 'r');
+      // Live: a random ID, so two devices adding roles at once cannot clash.
+      id = LIVE ? 'r' + crypto.getRandomValues(new Uint32Array(2)).join('').slice(0, 12) : nid(d, 'r');
       const perms = Object.fromEntries(MODULE_KEYS.map((k) => [k, 0])) as Record<ModuleKey, Level>;
       perms.dashboard = 1;
       d.roles.push({ id, name: n, perms });
     },
     { action: 'Role added', record: n },
   );
+  const added = state.roles.find((r) => r.id === id);
+  if (added) toLive((m) => m.saveRole(added));
   return { id };
 }
 
@@ -806,6 +1117,39 @@ export function setRolePerm(roleId: string, module: ModuleKey, level: Level): vo
     },
     { action: 'Access changed', record: `${state.roles.find((r) => r.id === roleId)?.name ?? ''}: ${module}` },
   );
+  const changed = state.roles.find((r) => r.id === roleId);
+  if (changed && changed.id !== ROLE_IDS.admin) toLive((m) => m.setRolePerms(changed));
+}
+
+/** First-time setup of a new shop (live mode only). */
+export async function setupShop(input: { setupCode: string; shopName: string; adminName: string; pin: string }): Promise<string | null> {
+  if (!liveModule) return 'Setup is only needed when the app runs on Firebase.';
+  const m = await liveModule;
+  try {
+    const seed = seedState(device(), 'This browser');
+    await m.setupShop(input, { company: seed.company, wa: seed.wa, masters: seed.masters });
+    return null;
+  } catch (e) {
+    return m.errorText(e);
+  }
+}
+
+/** Sign-in screen data from the server (live mode only). */
+export async function loginOptions() {
+  if (!liveModule) throw new Error('Not in live mode');
+  return (await liveModule).loginOptions();
+}
+
+/** Removes a waiting or old device from the list (live mode only). */
+export async function removeDevice(id: string): Promise<string | null> {
+  if (!liveModule) return null;
+  const m = await liveModule;
+  try {
+    await m.removeDevice(id);
+    return null;
+  } catch (e) {
+    return m.errorText(e);
+  }
 }
 
 /** Admin-only: resets to the sample data. Keeps this browser's approval. */
@@ -880,5 +1224,9 @@ export function importCustomers(rows: ImportRow[]): number {
     },
     { action: 'Customers imported', record: `${ok.length} rows` },
   );
+  if (liveModule) {
+    const added = state.customers.slice(-ok.length);
+    toLive((m) => m.putMany('customers', added));
+  }
   return ok.length;
 }

@@ -44,6 +44,8 @@ export interface Device {
   id: string;
   name: string;
   approved: boolean;
+  /** Short code shown on the waiting device (live mode), so the admin approves the right one. */
+  code?: string;
 }
 
 export interface Company {
@@ -64,7 +66,12 @@ export interface WaSettings {
   months: number;
   time: string;
   phoneId: string;
+  /** Approved Meta template names: checkup reminder, glasses ready, bill copy. */
   template: string;
+  pickupTemplate: string;
+  billTemplate: string;
+  /** Template language code exactly as approved in Meta, e.g. en or en_US. */
+  lang: string;
   text: string;
   ready: boolean;
 }
@@ -230,6 +237,8 @@ export interface Expense {
   note: string;
   status: ExpenseStatus;
   mode: PayMode;
+  /** Copied as Due on the 1st of every month by the server's nightly job. */
+  repeat?: boolean;
 }
 
 export interface Msg {
@@ -237,7 +246,11 @@ export interface Msg {
   cust: string;
   date: string;
   type: string;
-  status: 'Queued' | 'Sent' | 'Delivered' | 'Read' | 'Failed';
+  /** Received = a customer reply (STOP); Skipped = a retry dropped because it no longer applied. */
+  status: 'Queued' | 'Sent' | 'Delivered' | 'Read' | 'Failed' | 'Received' | 'Skipped';
+  /** Meta's reason when a message failed or was skipped. */
+  error?: string | null;
+  attempts?: number;
 }
 
 export interface Supplier {

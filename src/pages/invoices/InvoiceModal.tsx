@@ -65,8 +65,8 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
               <Button
                 icon="wa"
                 onClick={() => {
-                  queueInvoiceMessage(inv.id);
-                  toast.show('Added to the WhatsApp queue (demo, nothing is sent).');
+                  toast.show('Sending…');
+                  void queueInvoiceMessage(inv.id).then((msg) => toast.show(msg));
                 }}
               >
                 Send on WhatsApp
@@ -194,8 +194,9 @@ function CollectModal({ open, balanceDue, invoiceNo, invoiceId, onClose, onSaved
       submitLabel="Save payment"
       error={serverError ?? errors.amt?.message ?? null}
       onSubmit={() =>
-        void handleSubmit((v) => {
-          collectPayment(invoiceId, Number(v.amt), v.mode);
+        void handleSubmit(async (v) => {
+          const err = await collectPayment(invoiceId, Number(v.amt), v.mode);
+          if (err) return setServerError(err);
           onSaved();
           onClose();
         }, () => setServerError(null))()
@@ -242,8 +243,9 @@ function CancelModal({ open, invoiceNo, invoiceId, onClose, onDone }: {
       submitLabel="Cancel this bill"
       error={errors.why?.message ?? null}
       onSubmit={() =>
-        void handleSubmit((v) => {
-          cancelInvoice(invoiceId, v.why);
+        void handleSubmit(async (v) => {
+          const err = await cancelInvoice(invoiceId, v.why);
+          if (err) return toast.show(err);
           toast.show('Bill cancelled and stock returned');
           onClose();
           onDone();

@@ -10,11 +10,13 @@ import { Check, Field, FieldGrid, FormModal, Input, Modal, Select, Table, Textar
 import {
   addMaster,
   removeMaster,
+  isLive,
+  removeDevice,
   resetDemo,
   saveBilling,
   saveCategory,
   saveCompany,
-  saveCompanyLogo,
+  uploadCompanyLogo,
   saveRole,
   saveUser,
   saveWa,
@@ -44,7 +46,7 @@ export function SettingsPage() {
         title="Settings"
         sub="Company, masters, users and roles"
         actions={
-          admin && <ResetButton />
+          admin && !isLive && <ResetButton />
         }
       />
       <Tabs value={current} options={visible} onChange={setTab} label="Settings sections" />
@@ -115,15 +117,10 @@ function CompanyTab() {
   });
   useEffect(() => reset({ name: s.company.name, tag: s.company.tag, phone: s.company.phone, email: s.company.email, address: s.company.address }), [s.company.name, s.company.tag, s.company.phone, s.company.email, s.company.address, reset]);
 
-  const onLogo = (file: File | undefined) => {
+  const onLogo = async (file: File | undefined) => {
     if (!file) return;
-    if (file.size > 3e5 || !/^image\/(png|jpeg|webp)$/.test(file.type)) return toast.show('Choose a PNG or JPG under 300 KB.');
-    const reader = new FileReader();
-    reader.onload = () => {
-      saveCompanyLogo(String(reader.result));
-      toast.show('Logo updated');
-    };
-    reader.readAsDataURL(file);
+    const err = await uploadCompanyLogo(file);
+    toast.show(err ?? 'Logo updated');
   };
 
   return (
@@ -144,7 +141,7 @@ function CompanyTab() {
           <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
             {s.company.logo && <img src={s.company.logo} alt="Current logo" className="h-16 max-w-[180px] rounded-[10px] border border-line object-contain p-1.5" />}
             <Field label="Logo (PNG or JPG, under 300 KB)">
-              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!edit} onChange={(e) => onLogo(e.target.files?.[0])} className="mt-1 block min-h-11 text-sm" />
+              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!edit} onChange={(e) => void onLogo(e.target.files?.[0])} className="mt-1 block min-h-11 text-sm" />
             </Field>
           </div>
         </FieldGrid>
@@ -211,6 +208,9 @@ const waSchema = z.object({
   time: z.string().regex(/^\d{2}:\d{2}$/, 'Choose a time.'),
   phoneId: z.string(),
   template: z.string().min(1, 'Enter the approved template name.'),
+  pickupTemplate: z.string().min(1, 'Enter the approved template name.'),
+  billTemplate: z.string().min(1, 'Enter the approved template name.'),
+  lang: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, 'Use the code shown in Meta, such as en or en_US.'),
   text: z.string().min(1, 'Enter the message text.'),
   ready: z.boolean(),
 });
@@ -223,7 +223,7 @@ function WhatsAppTab() {
   const edit = can('setup', 2);
   const { register, handleSubmit, formState: { errors } } = useForm<WaValues>({
     resolver: zodResolver(waSchema),
-    defaultValues: { months: String(s.wa.months), time: s.wa.time, phoneId: s.wa.phoneId, template: s.wa.template, text: s.wa.text, ready: s.wa.ready },
+    defaultValues: { months: String(s.wa.months), time: s.wa.time, phoneId: s.wa.phoneId, template: s.wa.template, pickupTemplate: s.wa.pickupTemplate, billTemplate: s.wa.billTemplate, lang: s.wa.lang, text: s.wa.text, ready: s.wa.ready },
   });
   return (
     <Card>
@@ -238,8 +238,11 @@ function WhatsAppTab() {
           <Field label="Send reminder after (months)" error={errors.months?.message}><Input type="number" min={1} max={24} disabled={!edit} {...register('months')} /></Field>
           <Field label="Send time (India time)" error={errors.time?.message}><Input type="time" disabled={!edit} {...register('time')} /></Field>
           <Field label="Phone number ID from Meta" hint="Added when the shop goes live (PDF p.1)."><Input placeholder="Added when we go live" disabled={!edit} {...register('phoneId')} /></Field>
-          <Field label="Approved template name" error={errors.template?.message}><Input disabled={!edit} {...register('template')} /></Field>
-          <Field label="Message text" error={errors.text?.message} className="sm:col-span-2"><Textarea className="min-h-[120px]" disabled={!edit} {...register('text')} /></Field>
+          <Field label="Reminder template name" error={errors.template?.message}><Input disabled={!edit} {...register('template')} /></Field>
+          <Field label="Template language code" hint="As shown in Meta, such as en or en_US." error={errors.lang?.message}><Input disabled={!edit} {...register('lang')} /></Field>
+          <Field label="Glasses ready template name" error={errors.pickupTemplate?.message}><Input disabled={!edit} {...register('pickupTemplate')} /></Field>
+          <Field label="Bill copy template name" error={errors.billTemplate?.message}><Input disabled={!edit} {...register('billTemplate')} /></Field>
+          <Field label="Reminder message text" error={errors.text?.message} className="sm:col-span-2"><Textarea className="min-h-[120px]" disabled={!edit} {...register('text')} /></Field>
           <p className="text-sm text-mute sm:col-span-2">
             {'{{1}}'} customer name, {'{{2}}'} shop name, {'{{3}}'} last checkup date, {'{{4}}'} shop phone. Meta must approve any change to the text. The access token is kept on the server, never on this screen.
           </p>
@@ -470,8 +473,8 @@ function UserFormModal({ open, userId, onClose }: { open: boolean; userId?: stri
       submitLabel="Save user"
       error={serverError ?? Object.values(errors).find((e) => e?.message)?.message ?? null}
       onSubmit={() =>
-        void handleSubmit((v) => {
-          const err = saveUser(v, u?.id);
+        void handleSubmit(async (v) => {
+          const err = await saveUser(v, u?.id);
           if (err) return setServerError(err);
           toast.show('User saved');
           onClose();
@@ -588,17 +591,25 @@ function DevicesTab() {
   return (
     <Card title="Devices">
       <p className="mb-2 text-mute">Each shop computer or phone is approved once by an admin. Staff can sign in only on approved devices (PDF p.3).</p>
+      {isLive && <p className="mb-2 text-mute">A waiting device shows a code on its sign-in screen. Approve only the device whose code you can see.</p>}
       <Table
-        heads={['Device', 'Status', '']}
-        rows={s.devices.map((d) => [
+        heads={isLive ? ['Device', 'Code', 'Status', ''] : ['Device', 'Status', '']}
+        rows={[...s.devices].sort((a, b) => Number(a.approved) - Number(b.approved)).map((d) => [
           <b>{d.name}</b>,
+          ...(isLive ? [<span className="font-mono">{d.code ?? ''}</span>] : []),
           <Pill tone={d.approved ? 'ok' : 'warn'}>{d.approved ? 'Approved' : 'Waiting'}</Pill>,
-          d.approved ? (
-            <TextButton className="text-bad" onClick={() => { setDeviceApproved(d.id, false); toast.show('Device access removed'); }}>Remove access</TextButton>
-          ) : (
-            <Button small onClick={() => { setDeviceApproved(d.id, true); toast.show('Device approved'); }}>Approve</Button>
-          ),
+          <span className="flex flex-wrap gap-3">
+            {d.approved ? (
+              <TextButton className="text-bad" onClick={() => { setDeviceApproved(d.id, false); toast.show('Device access removed'); }}>Remove access</TextButton>
+            ) : (
+              <Button small onClick={() => { setDeviceApproved(d.id, true); toast.show('Device approved'); }}>Approve</Button>
+            )}
+            {isLive && !d.approved && (
+              <TextButton onClick={() => void removeDevice(d.id).then((err) => toast.show(err ?? 'Device removed from the list'))}>Remove from list</TextButton>
+            )}
+          </span>,
         ])}
+        empty="No devices yet."
       />
     </Card>
   );

@@ -1,0 +1,45 @@
+// Body parameters for the three approved templates. The order must match the {{n}} placeholders
+// in the text submitted to Meta (see functions/README.md, "Templates to submit").
+
+import { displayDate } from './rules.js';
+
+export interface Shop {
+  name: string;
+  phone: string;
+}
+
+/** eye_checkup_reminder: {{1}} name, {{2}} shop, {{3}} last checkup date, {{4}} shop phone. */
+export const reminderParams = (name: string, lastCheckup: string, shop: Shop): string[] => [
+  firstName(name),
+  shop.name,
+  displayDate(lastCheckup),
+  shop.phone,
+];
+
+/** glasses_ready: {{1}} name, {{2}} item, {{3}} shop, {{4}} shop phone. */
+export const pickupParams = (name: string, item: string, shop: Shop): string[] => [firstName(name), item, shop.name, shop.phone];
+
+/** bill_copy (PDF header): {{1}} name, {{2}} bill number, {{3}} amount, {{4}} shop. */
+export const billParams = (name: string, billNo: string, total: number, shop: Shop): string[] => [
+  firstName(name),
+  billNo,
+  rupees(total),
+  shop.name,
+];
+
+/** Greets by first name, skipping titles like Mr or Dr. */
+export function firstName(full: string): string {
+  const parts = full.trim().split(/\s+/).filter(Boolean);
+  const titles = /^(mr|mrs|ms|miss|dr|shri|smt|sri)\.?$/i;
+  return parts.find((p) => !titles.test(p)) ?? (full.trim() || 'Customer');
+}
+
+/** Rs. 1,23,456.50 (Indian grouping; template text should not rely on the ₹ glyph rendering). */
+export function rupees(n: number): string {
+  const v = Math.round(n * 100) / 100;
+  const s = v.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
+  return `Rs. ${s}`;
+}
+
+/** File name shown on the customer's phone for the bill PDF. */
+export const billFileName = (billNo: string): string => `Bill-${billNo.replace(/[^\w-]+/g, '-')}.pdf`;

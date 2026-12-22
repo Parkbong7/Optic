@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Button, Card, KpiStrip, PageHeader, Status, TextButton } from '../../components/ui/primitives';
-import { Field, FieldGrid, FormModal, Input, Select, Table, useToast } from '../../components/ui/forms';
+import { Check, Field, FieldGrid, FormModal, Input, Select, Table, useToast } from '../../components/ui/forms';
 import { HBars } from '../../components/charts/Charts';
 import { markExpensePaid, saveExpense, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
@@ -19,6 +19,7 @@ const schema = z.object({
   status: z.enum(['Paid', 'Due']),
   mode: z.string().min(1),
   note: z.string(),
+  repeat: z.boolean(),
 });
 type Values = z.infer<typeof schema>;
 
@@ -95,7 +96,7 @@ function ExpenseFormModal({ open, onClose, onSaved }: { open: boolean; onClose: 
   const s = useDb();
   const toast = useToast();
   const [serverError, setServerError] = useState<string | null>(null);
-  const defaults: Values = { cat: s.masters.expenses[0] ?? '', amt: '', date: today(), status: 'Paid', mode: s.masters.modes[0] ?? '', note: '' };
+  const defaults: Values = { cat: s.masters.expenses[0] ?? '', amt: '', date: today(), status: 'Paid', mode: s.masters.modes[0] ?? '', note: '', repeat: false };
   const { register, handleSubmit, reset, formState: { errors } } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: defaults });
   useEffect(() => {
     if (open) {
@@ -144,6 +145,9 @@ function ExpenseFormModal({ open, onClose, onSaved }: { open: boolean; onClose: 
           </Select>
         </Field>
         <Field label="Note"><Input {...register('note')} /></Field>
+        <div className="sm:col-span-2">
+          <Check label="Repeat every month (added as Due on the 1st, for rent, salary or loan EMI)" {...register('repeat')} />
+        </div>
       </FieldGrid>
     </FormModal>
   );

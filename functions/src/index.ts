@@ -1,0 +1,16 @@
+// Cloud Functions for the Optical CRM.
+
+// Phase 1: first-time setup, PIN sign-in, users and devices.
+export { loginOptions, pinLogin, setupShop, saveUser, removeDevice } from './auth.js';
+
+// Phases 3 and 4: bills, stock, daily totals, repeating expenses and backup.
+export { createInvoice, collectPayment, cancelInvoice } from './sales.js';
+export { stockMove } from './stock.js';
+export { nightly, rebuildTotals } from './jobs.js';
+
+// Phase 5: WhatsApp.
+
+export { dailyReminders } from './reminders.js';
+export { whatsappWebhook } from './webhook.js';
+export { onEyeExamCreated, onCustomerWritten, onLensOrderReady } from './triggers.js';
+export { runRemindersNow, sendReminderNow, retryMessage, sendBill } from './callables.js';

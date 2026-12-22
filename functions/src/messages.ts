@@ -1,0 +1,147 @@
+// Every WhatsApp message is a document in `messages` before it is sent (PDF p.5).
+// The document ID is the duplicate guard, the attempt count drives retries, and the webhook
+// later finds the document by Meta's message ID to record delivered, read or failed.
+
+import { FieldValue, Timestamp, type DocumentReference } from 'firebase-admin/firestore';
+import { logger } from 'firebase-functions';
+import { COL, db, type WaSettings } from './config.js';
+import { MetaError, sendTemplate, type TemplateHeader } from './meta.js';
+import { istParts, retryDate, type MsgStatus } from './rules.js';
+
+export type MsgKind = 'reminder' | 'pickup' | 'bill' | 'reply';
+
+export interface MessageDoc {
+  cust: string;
+  kind: MsgKind;
+  /** Label shown in the message log, matching the frontend demo ("Checkup reminder", "Bill GST-0012", ...). */
+  type: string;
+  /** India date the message was created. */
+  date: string;
+  to: string;
+  template: string;
+  lang: string;
+  params: string[];
+  header?: TemplateHeader | null;
+  /** The record the message is about: exam date, lens order ID or invoice ID. */
+  ref: string;
+  status: MsgStatus;
+  metaId: string | null;
+  attempts: number;
+  lastAttemptDate: string | null;
+  /** India date of the next retry; null when none is planned. */
+  nextRetry: string | null;
+  error: string | null;
+  errorCode: number | null;
+  claimedAt: Timestamp | null;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+  /** Who asked for it: a user ID, or "system" for the daily job and triggers. */
+  by: string;
+}
+
+export const messagesCol = () => db.collection(COL.messages);
+
+export type NewMessage = Pick<MessageDoc, 'cust' | 'kind' | 'type' | 'to' | 'template' | 'params' | 'ref' | 'by'> & {
+  header?: TemplateHeader | null;
+};
+
+/**
+ * Creates the message document under a fixed ID and sends it.
+ * Returns 'exists' without sending when a message with that ID was already created.
+ */
+export async function createAndSend(id: string, m: NewMessage, wa: WaSettings): Promise<'sent' | 'failed' | 'exists'> {
+  const ref = messagesCol().doc(id);
+  const now = Timestamp.now();
+  const doc: MessageDoc = {
+    ...m,
+    header: m.header ?? null,
+    lang: wa.lang,
+    date: istParts(new Date()).date,
+    status: 'Queued',
+    metaId: null,
+    attempts: 0,
+    lastAttemptDate: null,
+    nextRetry: null,
+    error: null,
+    errorCode: null,
+    claimedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  try {
+    await ref.create(doc);
+  } catch (e) {
+    if ((e as { code?: number }).code === 6 /* ALREADY_EXISTS */) return 'exists';
+    throw e;
+  }
+  return deliver(ref, wa);
+}
+
+const CLAIM_MS = 5 * 60 * 1000;
+
+/**
+ * Sends (or re-sends) a Queued or Failed message. A short claim stops two runs sending
+ * the same document at once.
+ */
+export async function deliver(ref: DocumentReference, wa: WaSettings): Promise<'sent' | 'failed' | 'exists'> {
+  const today = istParts(new Date()).date;
+  const claimed = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const d = snap.data() as MessageDoc | undefined;
+    if (!d || (d.status !== 'Queued' && d.status !== 'Failed')) return null;
+    if (d.claimedAt && Date.now() - d.claimedAt.toMillis() < CLAIM_MS) return null;
+    tx.update(ref, {
+      claimedAt: Timestamp.now(),
+      attempts: FieldValue.increment(1),
+      lastAttemptDate: today,
+      nextRetry: null,
+      updatedAt: Timestamp.now(),
+    });
+    return { ...d, attempts: d.attempts + 1 };
+  });
+  if (!claimed) return 'exists';
+
+  if (!wa.phoneId) {
+    await markFailed(ref, claimed.attempts, 'The Meta phone number ID is not set in Settings, WhatsApp.', null, today);
+    return 'failed';
+  }
+  try {
+    const metaId = await sendTemplate({
+      phoneId: wa.phoneId,
+      to: claimed.to,
+      template: claimed.template,
+      lang: claimed.lang || wa.lang,
+      params: claimed.params,
+      ...(claimed.header ? { header: claimed.header } : {}),
+    });
+    await ref.update({ status: 'Sent', metaId, error: null, errorCode: null, claimedAt: null, updatedAt: Timestamp.now() });
+    logger.info('WhatsApp sent', { id: ref.id, metaId });
+    return 'sent';
+  } catch (e) {
+    const code = e instanceof MetaError ? e.code : null;
+    const msg = e instanceof Error ? e.message : String(e);
+    await markFailed(ref, claimed.attempts, msg, code, today);
+    logger.warn('WhatsApp send failed', { id: ref.id, code, msg });
+    return 'failed';
+  }
+}
+
+export async function markFailed(ref: DocumentReference, attempts: number, error: string, code: number | null, today: string) {
+  await ref.update({
+    status: 'Failed',
+    error,
+    errorCode: code,
+    nextRetry: retryDate(attempts, code, today),
+    claimedAt: null,
+    updatedAt: Timestamp.now(),
+  });
+}
+
+/** Ends a message without sending, e.g. a retry for a customer who has since opted out. */
+export async function markSkipped(ref: DocumentReference, reason: string) {
+  await ref.update({ status: 'Skipped', error: reason, nextRetry: null, claimedAt: null, updatedAt: Timestamp.now() });
+}
+
+export async function audit(user: string, action: string, record: string) {
+  await db.collection(COL.auditLog).add({ at: Timestamp.now(), user, action, record });
+}

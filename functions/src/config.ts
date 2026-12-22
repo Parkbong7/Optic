@@ -1,0 +1,100 @@
+// Shared setup: Firebase Admin, secrets and the settings documents the functions read.
+
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import { defineSecret, defineString } from 'firebase-functions/params';
+
+if (!getApps().length) initializeApp();
+
+export const db = getFirestore();
+
+/** Mumbai, closest region to the shop. */
+export const REGION = 'asia-south1';
+export const TIME_ZONE = 'Asia/Kolkata';
+
+/** Permanent access token of the Meta system user. Lives in Secret Manager, never in Firestore (PDF p.4). */
+export const WHATSAPP_TOKEN = defineSecret('WHATSAPP_TOKEN');
+/** Meta app secret, used to check that webhook calls really come from Meta. */
+export const WHATSAPP_APP_SECRET = defineSecret('WHATSAPP_APP_SECRET');
+/** Any random string; typed again in the Meta app dashboard when the webhook is registered. */
+export const WHATSAPP_VERIFY_TOKEN = defineSecret('WHATSAPP_VERIFY_TOKEN');
+
+/** Mixed into every PIN hash, so leaked hashes cannot be tried offline (see pin.ts). */
+export const PIN_PEPPER = defineSecret('PIN_PEPPER');
+/** One-time code typed on the first-time setup screen. Delete it after setup if you like. */
+export const SETUP_CODE = defineSecret('SETUP_CODE');
+
+/** Every record carries a branch ID so more shops can be added later (PDF p.1). */
+export const BRANCH = 'main';
+
+export const GRAPH_VERSION = defineString('WHATSAPP_GRAPH_VERSION', { default: 'v23.0' });
+
+export const COL = {
+  settings: 'settings',
+  customers: 'customers',
+  eyeExams: 'eyeExams',
+  appointments: 'appointments',
+  lensOrders: 'lensOrders',
+  invoices: 'invoices',
+  messages: 'messages',
+  roles: 'roles',
+  users: 'users',
+  pins: 'pins',
+  devices: 'devices',
+  masters: 'masters',
+  products: 'products',
+  stockMoves: 'stockMoves',
+  suppliers: 'suppliers',
+  expenses: 'expenses',
+  counters: 'counters',
+  dailyTotals: 'dailyTotals',
+  auditLog: 'auditLog',
+} as const;
+
+/** settings/whatsapp (PDF p.4: "WhatsApp options"). Names match the frontend's WaSettings. */
+export interface WaSettings {
+  on: boolean;
+  months: number;
+  /** HH:MM, India time. */
+  time: string;
+  /** Phone number ID from the Meta app dashboard (not the phone number itself). */
+  phoneId: string;
+  /** Approved template names. */
+  template: string;
+  pickupTemplate: string;
+  billTemplate: string;
+  /** Template language code exactly as approved in Meta, e.g. en or en_US. */
+  lang: string;
+  /** Send the pickup message when a lens order becomes Ready. */
+  ready: boolean;
+  /** Set by the reminder job; the date of the last daily run. */
+  lastRunDate?: string | null;
+}
+
+export const WA_DEFAULTS: WaSettings = {
+  on: false,
+  months: 6,
+  time: '10:00',
+  phoneId: '',
+  template: 'eye_checkup_reminder',
+  pickupTemplate: 'glasses_ready',
+  billTemplate: 'bill_copy',
+  lang: 'en',
+  ready: true,
+};
+
+export interface Company {
+  name: string;
+  phone: string;
+}
+
+export async function waSettings(): Promise<WaSettings> {
+  const snap = await db.collection(COL.settings).doc('whatsapp').get();
+  return { ...WA_DEFAULTS, ...(snap.data() as Partial<WaSettings> | undefined) };
+}
+
+export async function company(): Promise<Company> {
+  const snap = await db.collection(COL.settings).doc('company').get();
+  const d = snap.data() ?? {};
+  return { name: String(d.name ?? ''), phone: String(d.phone ?? '') };
+}

@@ -251,8 +251,8 @@ export function BillingPage() {
         discount={discount}
         products={s.products}
         customerName={cart.cust ? s.customers.find((c) => c.id === cart.cust)?.name ?? '' : 'Walk-in customer'}
-        onChoose={(gst) => {
-          const r = createInvoice(gst);
+        onChoose={async (gst) => {
+          const r = await createInvoice(gst);
           setGstOpen(false);
           if ('error' in r) return toast.show(r.error);
           toast.show('Bill saved');

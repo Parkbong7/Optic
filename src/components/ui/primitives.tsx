@@ -98,6 +98,8 @@ export const STATUS_TONE: Record<string, Tone> = {
   Delivered: 'teal',
   Read: 'ok',
   Failed: 'bad',
+  Received: 'vio',
+  Skipped: 'grey',
   'Up to date': 'ok',
   'Checkup due': 'warn',
   'No checkup yet': 'grey',

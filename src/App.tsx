@@ -1,13 +1,13 @@
 // Routes and access guards. The menu and the guards use the same permission rule (hasAccess).
 // Screens load on first visit so the first page the shop opens stays small.
 
-import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ComponentType, type ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { AppShell } from './components/layout/AppShell';
-import { ToastProvider } from './components/ui/forms';
+import { ToastProvider, useToast } from './components/ui/forms';
 import { Button } from './components/ui/primitives';
 import { useAccess } from './hooks/useAccess';
-import { currentUser, useDb } from './data/store';
+import { currentUser, onDataError, sessionStatus, useDb } from './data/store';
 import { firstAllowed } from './lib/permissions';
 import type { Level, ModuleKey } from './types';
 
@@ -35,6 +35,8 @@ const SettingsPage = screen(() => import('./pages/settings/SettingsPage'), 'Sett
 function SignedIn({ children }: { children: ReactNode }) {
   const s = useDb();
   const location = useLocation();
+  // Live mode: wait while Firebase restores the session after a reload, or loads the user's data.
+  if (sessionStatus() !== 'ready') return <Loading />;
   if (!currentUser(s)) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   return <>{children}</>;
 }
@@ -76,9 +78,17 @@ function Loading() {
   return <p className="py-16 text-center text-mute">Loading…</p>;
 }
 
+/** Shows server errors that arrive after an action already returned (live mode). */
+function DataErrors() {
+  const toast = useToast();
+  useEffect(() => onDataError((msg) => toast.show(msg)), [toast]);
+  return null;
+}
+
 export function App() {
   return (
     <ToastProvider>
+      <DataErrors />
       <BrowserRouter>
         <Suspense fallback={<Loading />}>
           <Routes>

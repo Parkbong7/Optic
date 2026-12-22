@@ -366,9 +366,9 @@ function StockInModal({ product, onClose }: { product: Product | null; onClose: 
       submitLabel="Update stock"
       error={serverError ?? errors.qty?.message ?? errors.cost?.message ?? null}
       onSubmit={() =>
-        void handleSubmit((v) => {
+        void handleSubmit(async (v) => {
           if (!product) return;
-          const err = addStock(product.id, { type: v.type, qty: Number(v.qty), cost: Number(v.cost) || 0, sup: v.sup, ref: v.ref });
+          const err = await addStock(product.id, { type: v.type, qty: Number(v.qty), cost: Number(v.cost) || 0, sup: v.sup, ref: v.ref });
           if (err) return setServerError(err);
           toast.show('Stock updated');
           onClose();

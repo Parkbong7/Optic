@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { Button, Card, Pill, PageHeader, Status, Tabs, TextButton } from '../../components/ui/primitives';
 import { Table, useToast } from '../../components/ui/forms';
 import { CustomerLink } from '../../components/CustomerLink';
-import { optOut, queueReminder, runDueReminders, setWaOn, useDb } from '../../data/store';
+import { isLive, optOut, runRemindersNow, sendReminderNow, setWaOn, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
 import { addDays, fmtDate, time12, today } from '../../lib/format';
 import { dueList, latestExam, nextDue, renderTemplate } from '../../lib/domain';
@@ -52,17 +52,20 @@ export function WhatsAppPage() {
               disabled={!canEdit}
               onClick={() => {
                 if (!s.wa.on) return toast.show('Turn the reminder on first.');
-                runDueReminders(due.map((c) => c.id));
-                setTab('Message log');
-                toast.show(due.length ? `${due.length} reminders marked as sent (demo)` : 'Nobody is due today.');
+                toast.show('Running…');
+                void runRemindersNow(due.map((c) => c.id)).then((msg) => {
+                  setTab('Message log');
+                  toast.show(msg);
+                });
               }}
             >
               Run today's reminders ({due.length})
             </Button>
           </div>
           <p className="mt-3 text-[13px] text-mute">
-            Demo only. The buttons show what will happen, and no real message is sent. Meta must approve the template before
-            live sending (PDF p.6).
+            {isLive
+              ? 'Messages go out through the Meta WhatsApp API. Meta must approve the templates and the phone number ID must be set in Settings first.'
+              : 'Demo only. The buttons show what will happen, and no real message is sent. Meta must approve the template before live sending (PDF p.6).'}
           </p>
         </Card>
         <section aria-label="Message preview" className="rounded-2xl bg-[#dfe9fb] p-4.5">
@@ -83,7 +86,7 @@ export function WhatsAppPage() {
               fmtDate(latestExam(s, c.id)?.date ?? ''),
               fmtDate(nextDue(s, c.id)),
               canEdit ? (
-                <Button small onClick={() => { queueReminder(c.id, 'Sent'); toast.show('Reminder marked as sent (demo)'); }}>Send now</Button>
+                <Button small onClick={() => void sendReminderNow(c.id).then((msg) => toast.show(msg))}>Send now</Button>
               ) : (
                 ''
               ),
@@ -100,8 +103,16 @@ export function WhatsAppPage() {
         )}
         {tab === 'Message log' && (
           <Table
-            heads={['Date', 'Customer', 'Message', 'Status']}
-            rows={log.map((m) => [fmtDate(m.date), <CustomerLink id={m.cust} />, m.type, <Status label={m.status} />])}
+            heads={['Date', 'Customer', 'Message', 'Status', 'Note']}
+            rows={log.map((m) => [
+              fmtDate(m.date),
+              <CustomerLink id={m.cust} />,
+              m.type,
+              <Status label={m.status} />,
+              <span className="text-[13px] text-mute">
+                {[m.error, (m.attempts ?? 0) > 1 ? `Tried ${m.attempts} times` : ''].filter(Boolean).join('. ')}
+              </span>,
+            ])}
             empty="No messages yet."
           />
         )}

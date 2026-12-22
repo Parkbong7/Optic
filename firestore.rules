@@ -1,0 +1,194 @@
+rules_version = '2';
+
+// Database rules (PDF p.3: "the menu shows only what the role allows, and database rules
+// enforce the same limits"). Rights come from the signed-in user's document and their role's
+// `perms` map: 0 no access, 1 view, 2 view and edit. Cloud Functions bypass these rules; that is
+// how PINs, users, bill numbers and WhatsApp messages are written.
+//
+// Plain records (customers, checkups, visits, items, suppliers, expenses) are written by the
+// browser and checked here. Anything that must not be faked or skipped (bill numbers, stock
+// quantities, payments, WhatsApp messages, PINs) is written only by Cloud Functions.
+
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function userPath() { return /databases/$(db)/documents/users/$(request.auth.uid); }
+    function me() { return get(userPath()).data; }
+    function active() { return signedIn() && exists(userPath()) && me().active == true; }
+    function level(module) {
+      return get(/databases/$(db)/documents/roles/$(me().role)).data.perms.get(module, 0);
+    }
+    function can(module, lvl) { return active() && level(module) >= lvl; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // ---------- settings: company, billing and WhatsApp options (one document per topic) ----------
+    match /settings/{topic} {
+      allow read: if active();
+      allow create: if can('setup', 2)
+        && !request.resource.data.keys().hasAny(['lastRunDate', 'lastRunAt', 'lastRunSummary']);
+      allow update: if (can('setup', 2) && !changed().hasAny(['lastRunDate', 'lastRunAt', 'lastRunSummary']))
+        // The WhatsApp page's on/off switch needs only WhatsApp edit rights.
+        || (topic == 'whatsapp' && can('whatsapp', 2) && changed().hasOnly(['on']));
+      allow delete: if false;
+    }
+
+    // ---------- masters: categories, brands, conditions, expense types, payment modes ----------
+    match /masters/{list} {
+      allow read: if active();
+      allow create, update: if can('setup', 2);
+      allow delete: if false;
+    }
+
+    // ---------- roles ----------
+    match /roles/{roleId} {
+      allow read: if active();
+      allow create: if can('setup', 2)
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && request.resource.data.perms is map;
+      // The Admin role (r1) always keeps full access, so nobody can lock the shop out.
+      allow update: if can('setup', 2) && roleId != 'r1'
+        && changed().hasOnly(['name', 'perms'])
+        && request.resource.data.perms is map;
+      allow delete: if false;
+    }
+
+    // ---------- users: names and roles are readable; changes go through the saveUser function ----------
+    match /users/{userId} {
+      allow read: if active();
+      allow write: if false;
+    }
+
+    // PIN hashes and lockout counters: server only, never readable.
+    match /pins/{userId} {
+      allow read, write: if false;
+    }
+
+    // ---------- devices: registered by the sign-in function, approved here by an admin ----------
+    match /devices/{deviceId} {
+      allow read: if can('setup', 1);
+      allow update: if can('setup', 2)
+        && changed().hasOnly(['approved', 'name', 'approvedBy', 'approvedAt'])
+        && request.resource.data.approved is bool;
+      allow create, delete: if false;
+    }
+
+    // ---------- audit log: anyone signed in adds their own entries; nobody edits; admins read ----------
+    match /auditLog/{entryId} {
+      allow read: if can('setup', 2);
+      allow create: if active()
+        && request.resource.data.keys().hasOnly(['uid', 'user', 'action', 'record', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.user == me().name
+        && request.resource.data.at == request.time
+        && request.resource.data.action is string && request.resource.data.action.size() <= 120
+        && request.resource.data.record is string && request.resource.data.record.size() <= 200;
+      allow update, delete: if false;
+    }
+
+    // ---------- customers (phase 2) ----------
+    // Names appear on many screens, so every module that shows customers can read them.
+    function seesCustomers() {
+      return can('customers', 1) || can('billing', 1) || can('invoices', 1) || can('appointments', 1)
+        || can('orders', 1) || can('whatsapp', 1);
+    }
+    function customerKeys() {
+      return ['name', 'phone', 'born', 'city', 'optIn', 'since', 'note', 'branchId'];
+    }
+    function validCustomer(d) {
+      return d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.phone is string && d.phone.size() >= 10 && d.phone.size() <= 20
+        && d.optIn is bool;
+    }
+    match /customers/{id} {
+      allow read: if seesCustomers();
+      allow create: if can('customers', 2)
+        && request.resource.data.keys().hasOnly(customerKeys())
+        && validCustomer(request.resource.data);
+      // lastCheckup, nextCheckup and waPhone are kept by the server (functions/src/triggers.ts).
+      allow update: if (can('customers', 2) && changed().hasOnly(customerKeys()) && validCustomer(request.resource.data))
+        || (can('whatsapp', 2) && changed().hasOnly(['optIn']));
+      allow delete: if false;
+    }
+
+    // ---------- eye checkups: private health data, one per visit, never overwritten ----------
+    match /eyeExams/{id} {
+      allow read: if can('customers', 1) || can('billing', 1);
+      allow create: if can('customers', 2)
+        && request.resource.data.cust is string
+        && exists(/databases/$(db)/documents/customers/$(request.resource.data.cust))
+        && request.resource.data.date is string && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$');
+      allow update, delete: if false;
+    }
+
+    // ---------- appointments ----------
+    match /appointments/{id} {
+      allow read: if can('appointments', 1) || can('dashboard', 1);
+      allow create, update: if can('appointments', 2)
+        && request.resource.data.date is string && request.resource.data.time is string
+        && request.resource.data.status in ['Booked', 'Confirmed', 'Arrived', 'In checkup', 'Completed', 'No-show', 'Cancelled'];
+      allow delete: if false;
+    }
+
+    // ---------- items, suppliers and stock (phase 3) ----------
+    match /products/{id} {
+      allow read: if active();
+      // The quantity changes only through stock moves on the server (PDF p.5).
+      allow create: if can('inventory', 2) && !request.resource.data.keys().hasAny(['qty'])
+        && request.resource.data.name is string && request.resource.data.price is number && request.resource.data.cost is number;
+      allow update: if can('inventory', 2) && !changed().hasAny(['qty']);
+      allow delete: if false;
+    }
+    match /stockMoves/{id} {
+      allow read: if can('inventory', 1) || can('billing', 1) || can('reports', 1);
+      allow write: if false;
+    }
+    match /suppliers/{id} {
+      allow read: if can('inventory', 1) || can('billing', 1) || can('orders', 1);
+      allow create, update: if can('inventory', 2) && request.resource.data.name is string;
+      allow delete: if false;
+    }
+
+    // ---------- bills: created, paid and cancelled only by Cloud Functions ----------
+    match /invoices/{id} {
+      allow read: if can('invoices', 1) || can('billing', 1) || can('reports', 1) || can('customers', 1);
+      allow write: if false;
+    }
+    match /counters/{id} {
+      allow read, write: if false;
+    }
+
+    // ---------- lens orders: made with the bill; staff move them one step at a time ----------
+    match /lensOrders/{id} {
+      allow read: if can('orders', 1) || can('customers', 1);
+      allow update: if can('orders', 2)
+        && changed().hasOnly(['status'])
+        && request.resource.data.status == {'Ordered': 'In lab', 'In lab': 'Fitting', 'Fitting': 'Ready', 'Ready': 'Delivered'}[resource.data.status];
+      allow create, delete: if false;
+    }
+
+    // ---------- expenses (phase 4) ----------
+    function validExpense(d) {
+      return d.cat is string && d.amt is number && d.amt > 0 && d.date is string
+        && d.status in ['Paid', 'Due'];
+    }
+    match /expenses/{id} {
+      allow read: if can('expenses', 1) || can('reports', 1);
+      allow create: if can('expenses', 2) && validExpense(request.resource.data)
+        && request.resource.data.keys().hasOnly(['cat', 'amt', 'date', 'status', 'mode', 'note', 'repeat', 'branchId']);
+      allow update: if can('expenses', 2) && validExpense(request.resource.data)
+        && changed().hasOnly(['cat', 'amt', 'date', 'status', 'mode', 'note', 'repeat']);
+      allow delete: if false;
+    }
+    match /dailyTotals/{date} {
+      allow read: if can('reports', 1) || can('dashboard', 1);
+      allow write: if false;
+    }
+
+    // ---------- WhatsApp message log (phase 5): written only by Cloud Functions ----------
+    match /messages/{id} {
+      allow read: if can('whatsapp', 1) || can('customers', 1);
+      allow write: if false;
+    }
+  }
+}

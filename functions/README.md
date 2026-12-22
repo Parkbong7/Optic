@@ -1,0 +1,122 @@
+# Cloud Functions
+
+## Phase 1: setup, sign-in, users and devices
+
+| Function | Kind | What it does |
+| --- | --- | --- |
+| `setupShop` | Callable, no sign-in | Only while there are no users, and only with the `SETUP_CODE` secret: creates the 4 starting roles, the first admin, and approves the device it runs on. |
+| `loginOptions` | Callable, no sign-in | What the PIN screen shows. Registers an unknown device as waiting (shows a code like `3F9A-C210`); lists names only for an approved device. |
+| `pinLogin` | Callable, no sign-in | Checks device, lock and PIN; 5 wrong PINs lock the name for 15 minutes. Returns a Firebase custom token carrying the role. |
+| `saveUser` | Callable, Settings edit | Adds or edits a user; hashes the PIN with a secret pepper; keeps at least one active admin; signs a switched-off user out. |
+| `removeDevice` | Callable, Settings edit | Clears a waiting or old device from the list. |
+
+PIN hashes and lock counters live in `pins`, which no browser can read. Database rules
+([../firestore.rules](../firestore.rules)) read the caller's `users` and `roles` documents on every request,
+so a role change or a switched-off user applies at once.
+
+Tests: `npm test` (unit), `npm run test:rules` (security rules on the emulators),
+`npm run test:flow` (setup → approve device → PIN sign-in → lockout → users, on the emulators).
+On this Windows machine the Firestore emulator sometimes keeps running after a test run; if the next
+run says "port 8080 taken", stop the leftover `java` process.
+
+## Phases 2 to 4: records, bills, stock, expenses
+
+| Function | Kind | What it does |
+| --- | --- | --- |
+| `createInvoice` | Callable, Billing edit | One transaction: next number from its own series (`INV/26-27/0001`, `BIL/...`), stock taken, payment recorded, lens orders made. Refuses more than is in stock. A repeated request makes one bill. |
+| `collectPayment` | Callable, Invoices edit | Balance on an advance bill; never more than is due. |
+| `cancelInvoice` | Callable, Invoices edit | Reason required; the bill and its number stay; stock returns. |
+| `stockMove` | Callable, Inventory edit | Opening stock, stock in (updates cost), damage (not below zero) and counts. The item's `qty` changes only here and in bills. |
+| `nightly` | Scheduled 00:30 | Daily totals for the last 2 days; on the 1st, repeating expenses copied as Due; Firestore backup to `BACKUP_BUCKET`. |
+| `rebuildTotals` | Callable, Reports edit | Recomputes daily totals for a period (up to a year). |
+
+Customers, checkups, visits, items, suppliers and expenses are written by the app and checked
+by the rules: checkups are never changed or deleted, lens orders move one step at a time, and the
+server-kept fields (checkup dates, item quantity) cannot be set from a browser.
+The bill maths is the same as the app's; `src/billing.test.ts` checks the two agree.
+
+## Phase 5: WhatsApp
+
+| Function | Kind | What it does |
+| --- | --- | --- |
+| `dailyReminders` | Scheduled, every 15 min | Runs once a day at the send time in Settings (India time). Sends the checkup reminder, skips opted-out / already reminded / visit booked, retries yesterday's failures (3 retries at most). |
+| `whatsappWebhook` | HTTPS | Meta calls it with sent / delivered / read / failed, and with customer replies. `STOP` opts the customer out. |
+| `onEyeExamCreated` | Firestore trigger | Sets the customer's `lastCheckup` and `nextCheckup`. |
+| `onCustomerWritten` | Firestore trigger | Keeps `waPhone` (e.g. `919000055501`) so a STOP reply finds the customer. |
+| `onLensOrderReady` | Firestore trigger | Sends the "glasses ready" message once when an order becomes Ready. |
+| `runRemindersNow`, `sendReminderNow`, `retryMessage`, `sendBill` | Callable | The buttons on the WhatsApp page and the bill. Each checks the caller's role. |
+
+Duplicate protection: a reminder's document ID is `reminder_{customer}_{lastCheckup}`, a pickup's is
+`pickup_{order}`; Firestore refuses a second create, so nothing is sent twice.
+
+## Templates to submit in Meta (WhatsApp Manager → Message templates)
+
+Language: English (note the code Meta shows, `en` or `en_US`, and enter it in Settings → WhatsApp).
+
+**`eye_checkup_reminder`**, category Utility (Meta may move it to Marketing):
+
+> Hello {{1}}, your last eye checkup at {{2}} was on {{3}}. It is time to check your eyes again. Call {{4}} to book a visit. Reply STOP to stop these messages.
+
+Samples: `Priya`, `Clear View Opticals`, `8 Jul 2026`, `+91 90000 55500`
+
+**`glasses_ready`**, category Utility:
+
+> Hello {{1}}, your {{2}} is ready for pickup at {{3}}. Call {{4}} if you have any questions.
+
+Samples: `Priya`, `Progressive lenses`, `Clear View Opticals`, `+91 90000 55500`
+
+**`bill_copy`**, category Utility, header type **Document**:
+
+> Hello {{1}}, here is your bill {{2}} for {{3}} from {{4}}. Thank you for your visit.
+
+Samples: `Priya`, `GST-0012`, `Rs. 2,400`, `Clear View Opticals`
+
+## Secrets (stored in Secret Manager, never in the code or Firestore)
+
+```sh
+firebase functions:secrets:set PIN_PEPPER              # long random string; never change it after users exist
+firebase functions:secrets:set SETUP_CODE              # one-time code typed on the first-time setup screen
+firebase functions:secrets:set WHATSAPP_TOKEN          # permanent system-user token
+firebase functions:secrets:set WHATSAPP_APP_SECRET     # Meta app → Settings → Basic → App secret
+firebase functions:secrets:set WHATSAPP_VERIFY_TOKEN   # any long random string you choose
+```
+
+For the emulators these come from `functions/.secret.local` (not committed).
+
+## Deploy
+
+```sh
+cd functions && npm install && npm test && npm run test:rules && cd ..
+firebase use default            # the test project in .firebaserc
+firebase deploy --only firestore,storage,functions
+npm run build && firebase deploy --only hosting
+```
+
+Then in the Meta app → WhatsApp → Configuration → Webhook:
+callback URL `https://asia-south1-<project-id>.cloudfunctions.net/whatsappWebhook`,
+verify token = the `WHATSAPP_VERIFY_TOKEN` value, and subscribe to the **messages** field.
+
+Backup (phase 6): create a bucket in the same region, e.g. `gs://shifa-live-backups`, give the
+project's default service account the roles **Cloud Datastore Import Export Admin** and
+**Storage Admin** on it, and set `BACKUP_BUCKET=gs://shifa-live-backups` in `functions/.env`.
+Test a restore once (`gcloud firestore import gs://.../<date>` into the test project).
+
+Optional: set `ENFORCE_APP_CHECK=true` in `functions/.env` once App Check is on in the app (Phase 1).
+`WHATSAPP_GRAPH_VERSION` (default `v23.0`) can be raised in `functions/.env` when Meta retires a version.
+
+## Firestore fields the functions read
+
+- `settings/whatsapp`: `on, months, time, phoneId, template, pickupTemplate, billTemplate, lang, ready`
+- `settings/company`: `name, phone`
+- `customers/{id}`: `name, phone, optIn` (written by the app); `lastCheckup, nextCheckup, waPhone` (written by triggers)
+- `eyeExams/{id}`: `cust, date` · `appointments/{id}`: `cust, date, status` · `lensOrders/{id}`: `cust, item, status`
+- `invoices/{id}`: `no, cust, total, cancelled, pdfPath?` (PDF at `bills/{invoiceId}.pdf` in Storage)
+- `roles/{role}`: `perms.whatsapp`, `perms.invoices`; the sign-in token carries the `role` claim.
+
+## Test it end to end (Phase 5 "done" check)
+
+1. Add your own phone to the Meta test number's allowed list, or use the live number.
+2. Create a test customer with `optIn: true` and an eye exam dated 6 months ago today.
+3. Call `runRemindersNow` (or wait for the send time). The reminder arrives; the log moves to Delivered, then Read.
+4. Reply `STOP`. The customer's `optIn` turns false and a "Replied STOP" entry appears in the log.
+5. Add another exam dated 6 months ago and run again: nothing is sent.
