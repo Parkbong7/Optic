@@ -102,11 +102,19 @@ export function errorText(e: unknown): string {
   const err = e as { code?: string; message?: string };
   if (err?.code === 'functions/unavailable' || err?.code === 'unavailable') return 'No connection to the server. Check the internet and try again.';
   if (err?.code === 'permission-denied' || err?.code === 'firestore/permission-denied') return 'Your role cannot do this.';
+  // A function that is missing (not deployed) or blocked reaches the browser as a bare "internal".
+  if (err?.code === 'functions/internal' && /^internal$/i.test(err.message ?? '')) {
+    return 'The server is not answering. Either the server functions are not deployed to this project yet, or the internet is down.';
+  }
   return err?.message?.replace(/^Firebase: /, '') || 'Something went wrong. Try again.';
 }
 
 export async function loginOptions(): Promise<LoginOptions> {
-  return (await call<{ deviceId: string; deviceName: string }, LoginOptions>('loginOptions')({ deviceId: deviceId(), deviceName: deviceName() })).data;
+  try {
+    return (await call<{ deviceId: string; deviceName: string }, LoginOptions>('loginOptions')({ deviceId: deviceId(), deviceName: deviceName() })).data;
+  } catch (e) {
+    throw new Error(errorText(e));
+  }
 }
 
 /** Checks the PIN on the server, then signs in and waits until the user's data has arrived. */

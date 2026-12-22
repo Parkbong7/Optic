@@ -8,7 +8,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "emulators": "npm --prefix functions run build && firebase emulators:start --only auth,firestore,functions,storage --project demo-optics",
-    "build:live": "tsc --noEmit && vite build --mode live"
+    "build:live": "tsc --noEmit && vite build --mode live",
+    "dev:demo": "vite --mode demo",
+    "dev:emulator": "vite --mode emulator"
   },
   "type": "module",
   "dependencies": {
