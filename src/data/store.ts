@@ -624,6 +624,7 @@ export async function createInvoice(gst: boolean): Promise<{ id: string } | { er
               due: c.due || date,
               lab: d.suppliers[0]?.name ?? '',
               inv: inv.no,
+              no: nextOrderNo(d.orders),
             };
             d.orders.push(o);
           }
@@ -693,6 +694,47 @@ export async function queueInvoiceMessage(invoiceId: string): Promise<string> {
 }
 
 // ---------- lens orders ----------
+
+/** The order number shown on screens. Orders made before numbers existed are numbered 1, 2, 3... in the order they were made. */
+export const orderNo = (o: Pick<LensOrder, 'id' | 'no'>): string => {
+  if (o.no) return o.no;
+  const old = state.orders.filter((x) => !x.no).sort((x, y) => (x.date === y.date ? x.id.localeCompare(y.id, undefined, { numeric: true }) : x.date < y.date ? -1 : 1));
+  const rank = old.findIndex((x) => x.id === o.id) + 1;
+  return 'LO-' + String(rank || 0).padStart(4, '0');
+};
+
+/** The next free order number: one above the highest in use. */
+function nextOrderNo(orders: LensOrder[]): string {
+  const top = orders.reduce((m, o) => Math.max(m, Number(/^LO-(\d+)$/.exec(orderNo(o))?.[1] ?? 0)), 0);
+  return 'LO-' + String(top + 1).padStart(4, '0');
+}
+
+export interface LensOrderInput {
+  cust: string;
+  item: string;
+  lab: string;
+  due: string;
+}
+
+/** A lens order made by hand (not from a bill). It starts in "Ordered" and shows on every screen that lists orders. */
+export async function saveLensOrder(input: LensOrderInput): Promise<string | null> {
+  const item = input.item.trim();
+  const lab = input.lab.trim();
+  if (!input.cust || !state.customers.some((c) => c.id === input.cust)) return 'Choose a customer.';
+  if (!item) return 'Enter the lens details.';
+  if (!lab) return 'Enter the lab.';
+  if (!input.due || input.due < today()) return 'The delivery date cannot be in the past.';
+  const rec = { cust: input.cust, item, lab, due: input.due, status: 'Ordered' as OrderStatus, date: today(), inv: '' };
+  // Live (Firebase) mode does not create lens orders yet.
+  if (LIVE) return 'Creating a lens order is not available on the live server yet.';
+  commit(
+    (d) => {
+      d.orders.push({ id: nid(d, 'o'), no: nextOrderNo(d.orders), ...rec });
+    },
+    { action: 'Lens order created', record: item },
+  );
+  return null;
+}
 
 export function advanceOrder(orderId: string): OrderStatus | null {
   let next: OrderStatus | null = null;

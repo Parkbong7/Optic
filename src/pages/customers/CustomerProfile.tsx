@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { Button, Card, Empty, PageHeader, Pill, STATUS_TONE, Status, Tabs, TextButton } from '../../components/ui/primitives';
 import { Table } from '../../components/ui/forms';
+import { orderNo } from '../../data/store';
 import { TrendChart } from '../../components/charts/Charts';
 import { EyeCard } from '../../components/eye/EyeCard';
 import { InvoiceModal } from '../invoices/InvoiceModal';
@@ -16,7 +17,7 @@ import { checkupStatus, examsOf, nextDue, trackConditions } from '../../lib/doma
 import { fmtDate, inr, pw, today } from '../../lib/format';
 import type { Eye, Exam } from '../../types';
 
-const TABS = ['Overview', 'Checkup history', 'Conditions', 'Bills', 'Messages'] as const;
+const TABS = ['Overview', 'Checkup history', 'Conditions', 'Bills', 'Lens orders', 'Messages'] as const;
 type TabName = (typeof TABS)[number];
 
 const sphEq = (e: Eye) => e.sph + e.cyl / 2;
@@ -56,6 +57,7 @@ export function CustomerProfile() {
   const e = exams.at(-1);
   const track = trackConditions(s, c.id);
   const inv = s.invoices.filter((i) => i.cust === c.id).reverse();
+  const orders = s.orders.filter((o) => o.cust === c.id).sort((a, b) => (a.date < b.date ? 1 : -1));
   const msgs = s.msgs.filter((m) => m.cust === c.id).reverse();
   const next = nextDue(s, c.id);
   const age = c.born ? new Date().getFullYear() - c.born : null;
@@ -228,6 +230,16 @@ export function CustomerProfile() {
               inr(balance(i)),
             ])}
             empty="No bills yet."
+          />
+        </Card>
+      )}
+
+      {tab === 'Lens orders' && (
+        <Card>
+          <Table
+            heads={['Order', 'Ordered', 'Product', 'Lab', 'Due', 'Status']}
+            rows={orders.map((o) => [<span className="num">{orderNo(o)}</span>, fmtDate(o.date), o.item, o.lab, fmtDate(o.due), <Status label={o.status} />])}
+            empty="No lens orders yet."
           />
         </Card>
       )}

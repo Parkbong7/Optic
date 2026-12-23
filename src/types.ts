@@ -218,6 +218,8 @@ export type OrderStatus = 'Ordered' | 'In lab' | 'Fitting' | 'Ready' | 'Delivere
 
 export interface LensOrder {
   id: string;
+  /** Order number shown on screens, like LO-0007. Older orders have none; see orderNo(). */
+  no?: string;
   cust: string;
   item: string;
   status: OrderStatus;

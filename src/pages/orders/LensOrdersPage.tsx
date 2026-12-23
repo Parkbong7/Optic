@@ -1,12 +1,16 @@
 // Lens orders (PDF p.2, p.6): each pair moves through ordered, in lab, fitting, ready, delivered.
 // Moving to Ready queues a pickup message when the customer agreed to WhatsApp (PDF p.2).
 
+import { useEffect, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { PageHeader, Button, Status } from '../../components/ui/primitives';
-import { useToast } from '../../components/ui/forms';
+import { Field, FieldGrid, FormModal, Input, Select, useToast } from '../../components/ui/forms';
 import { CustomerLink } from '../../components/CustomerLink';
-import { ORDER_FLOW, advanceOrder, useDb } from '../../data/store';
+import { ORDER_FLOW, advanceOrder, orderNo, saveCustomer, saveLensOrder, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
-import { fmtShort, today } from '../../lib/format';
+import { addDays, digits, fmtShort, today } from '../../lib/format';
 
 const NEXT_LABEL = ['Send to lab', 'Start fitting', 'Mark ready', 'Mark delivered'] as const;
 
@@ -15,10 +19,19 @@ export function LensOrdersPage() {
   const { can } = useAccess();
   const toast = useToast();
   const now = today();
+  const [adding, setAdding] = useState(false);
 
   return (
     <>
-      <PageHeader title="Lens orders" sub="Every pair from the lab order to delivery" />
+      <PageHeader
+        title="Lens orders"
+        sub="Every pair from the lab order to delivery"
+        actions={
+          <Button variant="primary" icon="plus" disabled={!can('orders', 2)} onClick={() => setAdding(true)}>
+            Create order
+          </Button>
+        }
+      />
       <div className="grid auto-cols-[minmax(200px,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2 md:auto-cols-auto md:grid-flow-row md:grid-cols-5">
         {ORDER_FLOW.map((st, k) => {
           const items = s.orders.filter((o) => o.status === st);
@@ -32,6 +45,7 @@ export function LensOrdersPage() {
                 const late = st !== 'Delivered' && o.due < now;
                 return (
                   <article key={o.id} className="mb-2 rounded-[10px] border border-line bg-white p-3">
+                    <p className="num mb-0.5 text-xs font-semibold text-mute">{orderNo(o)}</p>
                     <CustomerLink id={o.cust} />
                     <p className="mt-0.5">{o.item}</p>
                     <p className="text-[13px] text-mute">{o.lab}</p>
@@ -66,6 +80,92 @@ export function LensOrdersPage() {
           );
         })}
       </div>
+      <OrderFormModal open={adding} onClose={() => setAdding(false)} />
     </>
+  );
+}
+
+const NEW = '__new';
+
+const schema = z
+  .object({
+    cust: z.string().min(1, 'Choose a customer.'),
+    newName: z.string().trim().max(60, 'Keep the name under 60 characters.'),
+    newPhone: z.string(),
+    item: z.string().trim().min(1, 'Enter the product details.'),
+    lab: z.string().trim().min(1, 'Enter the lab.'),
+    due: z.string().min(1, 'Choose the delivery date.'),
+  })
+  .superRefine((v, ctx) => {
+    if (v.cust !== NEW) return;
+    if (!v.newName) ctx.addIssue({ code: 'custom', path: ['newName'], message: 'Enter the customer name.' });
+    if (digits(v.newPhone).length < 10) ctx.addIssue({ code: 'custom', path: ['newPhone'], message: 'Enter a phone number with at least 10 digits.' });
+  });
+type Values = z.infer<typeof schema>;
+
+function OrderFormModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const s = useDb();
+  const toast = useToast();
+  const [serverError, setServerError] = useState<string | null>(null);
+  const defaults: Values = { cust: '', newName: '', newPhone: '', item: '', lab: s.suppliers[0]?.name ?? '', due: addDays(today(), 3) };
+  const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: defaults });
+  useEffect(() => {
+    if (open) {
+      reset(defaults);
+      setServerError(null);
+    }
+  }, [open]);
+  const adding = watch('cust') === NEW;
+  const lenses = s.products.filter((p) => /lenses$/.test(p.cat) && p.cat !== 'Contact lenses');
+  return (
+    <FormModal
+      open={open}
+      onClose={onClose}
+      title="Create lens order"
+      submitLabel="Create order"
+      error={serverError ?? Object.values(errors).find((e) => e?.message)?.message ?? null}
+      onSubmit={() =>
+        void handleSubmit(async (v) => {
+          let cust = v.cust;
+          if (cust === NEW) {
+            // A customer made here has not agreed to WhatsApp messages yet; that is set on their profile.
+            const made = saveCustomer({ name: v.newName, phone: v.newPhone, born: 0, city: '', note: '', optIn: false });
+            if ('error' in made) return setServerError(made.error);
+            cust = made.id;
+          }
+          const err = await saveLensOrder({ cust, item: v.item, lab: v.lab, due: v.due });
+          if (err) return setServerError(err);
+          toast.show('Lens order created');
+          onClose();
+        })()
+      }
+    >
+      <FieldGrid>
+        <Field label="Customer" error={errors.cust?.message}>
+          <Select {...register('cust')}>
+            <option value="">Choose a customer</option>
+            <option value={NEW}>+ New customer</option>
+            {[...s.customers].sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
+              <option key={c.id} value={c.id}>{c.name}, {c.phone.slice(-5)}</option>
+            ))}
+          </Select>
+        </Field>
+        {adding && (
+          <>
+            <Field label="Customer name" error={errors.newName?.message}><Input autoComplete="off" {...register('newName')} /></Field>
+            <Field label="WhatsApp number" error={errors.newPhone?.message}><Input inputMode="tel" {...register('newPhone')} /></Field>
+          </>
+        )}
+        <Field label="Product details" error={errors.item?.message}>
+          <Input list="lens-items" placeholder="e.g. Single vision blue-cut" {...register('item')} />
+          <datalist id="lens-items">{lenses.map((p) => <option key={p.id} value={p.name} />)}</datalist>
+        </Field>
+        <Field label="Lab" error={errors.lab?.message}>
+          <Input list="lens-labs" {...register('lab')} />
+          <datalist id="lens-labs">{s.suppliers.map((x) => <option key={x.id} value={x.name} />)}</datalist>
+        </Field>
+        <Field label="Delivery date" error={errors.due?.message}><Input type="date" min={today()} {...register('due')} /></Field>
+      </FieldGrid>
+    </FormModal>
   );
 }
