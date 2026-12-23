@@ -7,6 +7,7 @@ import { logger } from 'firebase-functions';
 import { COL, db, type WaSettings } from './config.js';
 import { MetaError, sendTemplate, type TemplateHeader } from './meta.js';
 import { istParts, retryDate, type MsgStatus } from './rules.js';
+import { messageText } from './templates.js';
 
 export type MsgKind = 'reminder' | 'pickup' | 'bill' | 'reply';
 
@@ -21,6 +22,8 @@ export interface MessageDoc {
   template: string;
   lang: string;
   params: string[];
+  /** What the customer sees: the template text with the values filled in, or the reply they sent. */
+  text: string | null;
   header?: TemplateHeader | null;
   /** The record the message is about: exam date, lens order ID or invoice ID. */
   ref: string;
@@ -54,6 +57,7 @@ export async function createAndSend(id: string, m: NewMessage, wa: WaSettings): 
   const now = Timestamp.now();
   const doc: MessageDoc = {
     ...m,
+    text: messageText(m.kind, m.params),
     header: m.header ?? null,
     lang: wa.lang,
     date: istParts(new Date()).date,

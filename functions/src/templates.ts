@@ -43,3 +43,17 @@ export function rupees(n: number): string {
 
 /** File name shown on the customer's phone for the bill PDF. */
 export const billFileName = (billNo: string): string => `Bill-${billNo.replace(/[^\w-]+/g, '-')}.pdf`;
+
+/**
+ * The text the customer sees, kept on the message so the chat view can show it.
+ * Must match the template wording submitted to Meta (functions/README.md).
+ */
+export function messageText(kind: string, p: string[]): string | null {
+  const [a = '', b = '', c = '', d = ''] = p;
+  if (kind === 'reminder') {
+    return `Hello ${a}, your last eye checkup at ${b} was on ${c}. It is time to check your eyes again. Call ${d} to book a visit. Reply STOP to stop these messages.`;
+  }
+  if (kind === 'pickup') return `Hello ${a}, your ${b} is ready for pickup at ${c}. Call ${d} if you have any questions.`;
+  if (kind === 'bill') return `[Bill PDF attached]\nHello ${a}, here is your bill ${b} for ${c} from ${d}. Thank you for your visit.`;
+  return null;
+}

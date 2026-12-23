@@ -253,6 +253,10 @@ export interface Msg {
   /** Meta's reason when a message failed or was skipped. */
   error?: string | null;
   attempts?: number;
+  /** What the customer saw, or what they wrote back (status Received). Missing on old and demo messages. */
+  text?: string | null;
+  /** When it was created, as an ISO time. Missing on demo messages. */
+  at?: string;
 }
 
 export interface Supplier {

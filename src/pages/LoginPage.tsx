@@ -147,7 +147,7 @@ function LiveSignIn() {
         </Panel>
       )}
       {!error && !opts && <p className="mt-6 text-mute">Loading…</p>}
-      {!error && opts?.status === 'setup' && <SetupForm />}
+      {!error && opts?.status === 'setup' && <SetupForm onAlreadySetUp={() => void refresh()} />}
       {!error && opts?.status === 'pending' && (
         <Panel title="This device is waiting for approval">
           <p className="text-mute">
@@ -177,7 +177,7 @@ const setupSchema = z
 type SetupValues = z.infer<typeof setupSchema>;
 
 /** First run on a new Firebase project: creates the admin and approves this device. */
-function SetupForm() {
+function SetupForm({ onAlreadySetUp }: { onAlreadySetUp: () => void }) {
   const navigate = useNavigate();
   const [serverError, setServerError] = useState('');
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<SetupValues>({
@@ -196,6 +196,8 @@ function SetupForm() {
         onSubmit={handleSubmit(async (v) => {
           setServerError('');
           const err = await setupShop({ setupCode: v.setupCode, shopName: v.shopName, adminName: v.adminName, pin: v.pin });
+          // Someone finished the setup meanwhile (another tab or device): show the sign-in instead.
+          if (err && /already set up/i.test(err)) return onAlreadySetUp();
           if (err) return setServerError(err);
           navigate('/settings', { replace: true });
         })}

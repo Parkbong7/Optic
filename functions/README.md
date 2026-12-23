@@ -92,6 +92,11 @@ firebase deploy --only firestore,storage,functions
 npm run build && firebase deploy --only hosting
 ```
 
+Once per project, before the first sign-in: sign-in makes a custom token, which needs the
+functions' service account (`<project-number>-compute@developer.gserviceaccount.com`) to have the
+role **Service Account Token Creator** (Google Cloud → IAM → Grant access). Without it, setup and
+PIN sign-in fail with `iam.serviceAccounts.signBlob` permission denied.
+
 Then in the Meta app → WhatsApp → Configuration → Webhook:
 callback URL `https://asia-south1-<project-id>.cloudfunctions.net/whatsappWebhook`,
 verify token = the `WHATSAPP_VERIFY_TOKEN` value, and subscribe to the **messages** field.

@@ -457,7 +457,9 @@ const RECORD_FEEDS: Feed[] = [
       status: d.status as Msg['status'],
       error: (d.error as string | null) ?? null,
       attempts: Number(d.attempts ?? 0),
+      text: typeof d.text === 'string' ? d.text : null,
+      at: millis(d.createdAt) ? new Date(millis(d.createdAt)).toISOString() : undefined,
     }),
-    sort: by<Msg>((m) => m.date, (m) => m.id),
+    sort: by<Msg>((m) => m.date, (m) => m.at ?? '', (m) => m.id),
   },
 ];

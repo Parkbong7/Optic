@@ -9,8 +9,9 @@ import { isLive, optOut, runRemindersNow, sendReminderNow, setWaOn, useDb } from
 import { useAccess } from '../../hooks/useAccess';
 import { addDays, fmtDate, time12, today } from '../../lib/format';
 import { dueList, latestExam, nextDue, renderTemplate } from '../../lib/domain';
+import { Chats } from './Chats';
 
-const TABS = ['Due now', 'Upcoming', 'Message log', 'Opted out'] as const;
+const TABS = ['Due now', 'Upcoming', 'Chats', 'Message log', 'Opted out'] as const;
 type TabName = (typeof TABS)[number];
 
 export function WhatsAppPage() {
@@ -18,6 +19,11 @@ export function WhatsAppPage() {
   const { can } = useAccess();
   const toast = useToast();
   const [tab, setTab] = useState<TabName>('Due now');
+  const [chatWith, setChatWith] = useState<string | null>(null);
+  const openChat = (cust: string) => {
+    setChatWith(cust);
+    setTab('Chats');
+  };
   const T = today();
   const due = dueList(s);
   const upcoming = useMemo(
@@ -101,9 +107,10 @@ export function WhatsAppPage() {
             empty="No reminders in the next 45 days."
           />
         )}
+        {tab === 'Chats' && <Chats s={s} selected={chatWith} onSelect={(c) => setChatWith(c || null)} />}
         {tab === 'Message log' && (
           <Table
-            heads={['Date', 'Customer', 'Message', 'Status', 'Note']}
+            heads={['Date', 'Customer', 'Message', 'Status', 'Note', '']}
             rows={log.map((m) => [
               fmtDate(m.date),
               <CustomerLink id={m.cust} />,
@@ -112,6 +119,7 @@ export function WhatsAppPage() {
               <span className="text-[13px] text-mute">
                 {[m.error, (m.attempts ?? 0) > 1 ? `Tried ${m.attempts} times` : ''].filter(Boolean).join('. ')}
               </span>,
+              <TextButton onClick={() => openChat(m.cust)}>Open chat</TextButton>,
             ])}
             empty="No messages yet."
           />

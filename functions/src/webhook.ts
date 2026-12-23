@@ -1,5 +1,5 @@
 // Meta webhook (PDF p.3, steps 5 and 6): delivery status for every message we sent, and
-// customer replies. A reply of STOP opts the customer out at once.
+// customer replies. Every reply is kept for the chat view; a reply of STOP opts the customer out at once.
 // Register https://<region>-<project>.cloudfunctions.net/whatsappWebhook in the Meta app,
 // subscribed to the "messages" field.
 
@@ -22,7 +22,7 @@ interface MetaInbound {
   type: string;
   text?: { body?: string };
   button?: { text?: string; payload?: string };
-  interactive?: { button_reply?: { title?: string } };
+  interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
 }
 interface MetaPayload {
   object?: string;
@@ -92,9 +92,16 @@ async function onStatus(s: MetaStatus) {
   });
 }
 
+/** The words of a reply; other kinds (photo, voice note, location) show as [image], [audio] and so on. */
+function inboundText(m: MetaInbound): string {
+  const t = m.text?.body ?? m.button?.text ?? m.button?.payload ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title;
+  return t ? t.slice(0, 2000) : `[${m.type || 'message'}]`;
+}
+
+/** Every reply is kept for the chat view; STOP also opts the customer out. */
 async function onInbound(m: MetaInbound) {
-  const text = m.text?.body ?? m.button?.text ?? m.button?.payload ?? m.interactive?.button_reply?.title;
-  if (!isStopReply(text)) return;
+  const text = inboundText(m);
+  const stop = isStopReply(text);
   const custs = await db.collection(COL.customers).where('waPhone', '==', m.from).get();
   const date = istParts(new Date()).date;
   for (const c of custs.docs) {
@@ -102,12 +109,13 @@ async function onInbound(m: MetaInbound) {
     const logRef = messagesCol().doc(`reply_${m.id}_${c.id}`);
     const fresh = await db.runTransaction(async (tx) => {
       if ((await tx.get(logRef)).exists) return false;
-      tx.update(c.ref, { optIn: false, optOutAt: Timestamp.now(), optOutSource: 'WhatsApp STOP reply' });
       const now = Timestamp.now();
+      if (stop) tx.update(c.ref, { optIn: false, optOutAt: now, optOutSource: 'WhatsApp STOP reply' });
       const log: Partial<MessageDoc> = {
         cust: c.id,
         kind: 'reply',
-        type: 'Replied STOP: opted out',
+        type: stop ? 'Replied STOP: opted out' : 'Customer reply',
+        text,
         date,
         to: m.from,
         ref: m.id,
@@ -123,7 +131,7 @@ async function onInbound(m: MetaInbound) {
       tx.create(logRef, log);
       return true;
     });
-    if (fresh) await audit('WhatsApp', 'Customer opted out by STOP reply', String(c.get('name') ?? c.id));
+    if (fresh && stop) await audit('WhatsApp', 'Customer opted out by STOP reply', String(c.get('name') ?? c.id));
   }
-  if (!custs.size) logger.info('STOP from a number with no customer record', { from: m.from });
+  if (!custs.size) logger.info('WhatsApp message from a number with no customer record', { from: m.from });
 }
