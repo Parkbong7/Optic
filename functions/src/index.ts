@@ -13,4 +13,4 @@ export { nightly, rebuildTotals } from './jobs.js';
 export { dailyReminders } from './reminders.js';
 export { whatsappWebhook } from './webhook.js';
 export { onEyeExamCreated, onCustomerWritten, onLensOrderReady } from './triggers.js';
-export { runRemindersNow, sendReminderNow, retryMessage, sendBill } from './callables.js';
+export { runRemindersNow, sendReminderNow, retryMessage, sendBill, sendReply } from './callables.js';

@@ -1,9 +1,12 @@
 // WhatsApp chats: every message the shop sent a customer and every reply they wrote, shown as a
-// conversation. Read-only: the shop's messages are the approved templates the system sends.
+// conversation, with a reply box. WhatsApp allows a typed reply only within 24 hours of the
+// customer's last message; outside that window only the approved templates can be sent.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CustomerLink } from '../../components/CustomerLink';
-import { Empty, Pill, SearchBox } from '../../components/ui/primitives';
+import { Button, Empty, Pill, SearchBox } from '../../components/ui/primitives';
+import { useToast } from '../../components/ui/forms';
+import { REPLY_WINDOW_MS, sendChatReply } from '../../data/store';
 import { findCustomer, renderTemplate } from '../../lib/domain';
 import { fmtDate } from '../../lib/format';
 import type { DbState, Msg } from '../../types';
@@ -32,7 +35,13 @@ function Ticks({ m }: { m: Msg }) {
   return <span className={m.status === 'Read' ? 'font-semibold text-blue' : ''}>{label}</span>;
 }
 
-export function Chats({ s, selected, onSelect }: { s: DbState; selected: string | null; onSelect: (cust: string) => void }) {
+export function Chats({ s, selected, onSelect, canReply }: {
+  s: DbState;
+  selected: string | null;
+  onSelect: (cust: string) => void;
+  /** WhatsApp edit access: may type replies. */
+  canReply: boolean;
+}) {
   const [q, setQ] = useState('');
   const threads = useMemo(() => {
     const byCust = new Map<string, Msg[]>();
@@ -56,8 +65,11 @@ export function Chats({ s, selected, onSelect }: { s: DbState; selected: string 
     : threads;
   const open = threads.find((t) => t.cust === selected) ?? null;
 
-  const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [open?.cust, open?.msgs.length]);
+  // Show the newest message: scroll only the chat box, never the page around it.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [open?.cust, open?.msgs.length]);
 
   if (!threads.length) return <Empty>No WhatsApp messages yet. Chats appear here after the first message is sent.</Empty>;
 
@@ -98,7 +110,7 @@ export function Chats({ s, selected, onSelect }: { s: DbState; selected: string 
             {c && <span className="text-sm text-mute">{c.phone}</span>}
             {c && <Pill tone={c.optIn ? 'ok' : 'grey'}>{c.optIn ? 'WhatsApp consent' : 'Opted out'}</Pill>}
           </header>
-          <div className="max-h-[60vh] min-h-[240px] space-y-2.5 overflow-y-auto bg-[#eef3fb] p-4">
+          <div ref={box} className="max-h-[60vh] min-h-[240px] space-y-2.5 overflow-y-auto bg-[#eef3fb] p-4">
             {open.msgs.map((m) => (
               <div key={m.id} className={`flex ${incoming(m) ? 'justify-start' : 'justify-end'}`}>
                 <div
@@ -106,7 +118,7 @@ export function Chats({ s, selected, onSelect }: { s: DbState; selected: string 
                     incoming(m) ? 'rounded-tl-sm bg-white' : 'rounded-tr-sm bg-[#d9fdd3]'
                   }`}
                 >
-                  {!incoming(m) && <p className="mb-1 text-xs font-semibold text-mute">{m.type}</p>}
+                  {!incoming(m) && m.type !== 'Reply' && <p className="mb-1 text-xs font-semibold text-mute">{m.type}</p>}
                   <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{words(s, m)}</p>
                   <p className="mt-1.5 flex flex-wrap justify-end gap-x-2 text-xs text-mute">
                     <span>{when(m)}</span>
@@ -115,11 +127,8 @@ export function Chats({ s, selected, onSelect }: { s: DbState; selected: string 
                 </div>
               </div>
             ))}
-            <div ref={end} />
           </div>
-          <p className="border-t border-line px-4 py-2.5 text-[13px] text-mute">
-            The shop's messages here are the approved reminder, pickup and bill messages. Writing a reply from this screen is not available yet.
-          </p>
+          <ReplyBox key={open.cust} cust={open.cust} msgs={open.msgs} canReply={canReply} />
         </section>
       ) : (
         <div className="hidden items-center justify-center rounded-xl border border-dashed border-line p-6 text-mute md:flex">
@@ -127,5 +136,84 @@ export function Chats({ s, selected, onSelect }: { s: DbState; selected: string 
         </div>
       )}
     </div>
+  );
+}
+
+const newRequestId = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/** Time of the customer's last message, or null when they have not written (or the time is unknown). */
+function lastIncomingAt(msgs: Msg[]): number | null {
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i]!;
+    if (incoming(m)) return m.at ? Date.parse(m.at) : null;
+  }
+  return null;
+}
+
+function ReplyBox({ cust, msgs, canReply }: { cust: string; msgs: Msg[]; canReply: boolean }) {
+  const toast = useToast();
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const last = lastIncomingAt(msgs);
+  const closesAt = last === null ? null : last + REPLY_WINDOW_MS;
+  const isOpen = closesAt !== null && closesAt > Date.now();
+
+  const note = 'border-t border-line px-4 py-3 text-[13px] text-mute';
+  if (!canReply) return <p className={note}>Only staff with WhatsApp edit access can reply here.</p>;
+  if (!isOpen) {
+    return (
+      <p className={note}>
+        You can type a reply when the customer writes to you. WhatsApp allows typed replies only within 24 hours of the
+        customer's last message. Until then, only the reminder, pickup and bill messages can be sent.
+      </p>
+    );
+  }
+
+  const send = async () => {
+    if (sending) return;
+    if (!text.trim()) return setError('Type a message first.');
+    setSending(true);
+    setError('');
+    const problem = await sendChatReply(cust, text, newRequestId());
+    setSending(false);
+    if (problem) return setError(problem);
+    setText('');
+    toast.show('Reply sent');
+  };
+  const until = new Date(closesAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+  return (
+    <form
+      className="border-t border-line p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <label htmlFor={`reply-${cust}`} className="sr-only">Reply</label>
+      <div className="flex items-end gap-2">
+        <textarea
+          id={`reply-${cust}`}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            // Ctrl or Cmd + Enter sends; Enter alone makes a new line, as on a phone keyboard.
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          rows={2}
+          maxLength={4000}
+          placeholder="Type a reply"
+          disabled={sending}
+          className="min-h-12 w-full flex-1 resize-y rounded-[9px] border border-[#c3cfe4] bg-white px-3 py-2 text-base"
+        />
+        <Button variant="primary" type="submit" disabled={sending || !text.trim()}>{sending ? 'Sending…' : 'Send'}</Button>
+      </div>
+      {error && <p role="alert" className="mt-2 rounded-[9px] bg-badb px-3 py-2 text-sm font-semibold text-bad">{error}</p>}
+      <p className="mt-2 text-xs text-mute">You can reply until {until}, 24 hours after the customer's last message.</p>
+    </form>
   );
 }

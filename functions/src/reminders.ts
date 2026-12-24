@@ -5,7 +5,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { COL, REGION, TIME_ZONE, WATI_TOKEN, company, db, waSettings, type WaSettings } from './config.js';
+import { COL, REGION, TIME_ZONE, WHATSAPP_TOKEN, company, db, waSettings, type WaSettings } from './config.js';
 import { createAndSend, deliver, markSkipped, messagesCol, type MessageDoc } from './messages.js';
 import {
   OPEN_APPT_STATUSES,
@@ -80,6 +80,8 @@ async function retryFailed(wa: WaSettings, today: string): Promise<number> {
   let n = 0;
   for (const doc of [...failed.docs, ...stuck.docs]) {
     const m = doc.data() as MessageDoc;
+    // Typed replies are never re-sent by themselves: staff type them again if needed.
+    if (m.kind === 'chat') continue;
     if (m.status === 'Queued' && Date.now() - m.createdAt.toMillis() < 10 * 60 * 1000) continue;
     const cust = (await db.collection(COL.customers).doc(m.cust).get()).data() as (ReminderCustomer & { name?: string }) | undefined;
     if (!cust?.optIn) {
@@ -138,7 +140,7 @@ export async function runReminders(by: string, now = new Date()): Promise<RunSum
  * in Settings. Claiming the day in a transaction stops two firings from both running.
  */
 export const dailyReminders = onSchedule(
-  { schedule: '*/15 * * * *', timeZone: TIME_ZONE, region: REGION, secrets: [WATI_TOKEN], timeoutSeconds: 540, retryCount: 0 },
+  { schedule: '*/15 * * * *', timeZone: TIME_ZONE, region: REGION, secrets: [WHATSAPP_TOKEN], timeoutSeconds: 540, retryCount: 0 },
   async () => {
     const ref = db.collection(COL.settings).doc('whatsapp');
     const { date, time } = istParts(new Date());

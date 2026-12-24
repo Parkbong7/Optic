@@ -5,7 +5,7 @@
 
 import { logger } from 'firebase-functions';
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
-import { COL, REGION, WATI_TOKEN, company, db, waSettings } from './config.js';
+import { COL, REGION, WHATSAPP_TOKEN, company, db, waSettings } from './config.js';
 import { createAndSend } from './messages.js';
 import { addMonths, waPhone } from './rules.js';
 import { pickupParams } from './templates.js';
@@ -35,7 +35,7 @@ export const onCustomerWritten = onDocumentWritten({ document: `${COL.customers}
 });
 
 export const onLensOrderReady = onDocumentUpdated(
-  { document: `${COL.lensOrders}/{id}`, region: REGION, secrets: [WATI_TOKEN] },
+  { document: `${COL.lensOrders}/{id}`, region: REGION, secrets: [WHATSAPP_TOKEN] },
   async (event) => {
     const before = event.data?.before.data();
     const after = event.data?.after.data();

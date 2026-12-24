@@ -1,15 +1,16 @@
 // Every WhatsApp message is a document in `messages` before it is sent (PDF p.5).
 // The document ID is the duplicate guard, the attempt count drives retries, and the webhook
-// later finds the document by its ID to record delivered, read or failed.
+// later finds the document by Meta's message ID to record delivered, read or failed.
 
 import { FieldValue, Timestamp, type DocumentReference } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { COL, db, type WaSettings } from './config.js';
-import { WatiError, sendTemplate } from './wati.js';
+import { MetaError, sendTemplate, type TemplateHeader } from './meta.js';
 import { istParts, retryDate, type MsgStatus } from './rules.js';
 import { messageText } from './templates.js';
 
-export type MsgKind = 'reminder' | 'pickup' | 'bill' | 'reply';
+/** reply: a message the customer wrote; chat: a typed answer from the shop. */
+export type MsgKind = 'reminder' | 'pickup' | 'bill' | 'reply' | 'chat';
 
 export interface MessageDoc {
   cust: string;
@@ -24,8 +25,7 @@ export interface MessageDoc {
   params: string[];
   /** What the customer sees: the template text with the values filled in, or the reply they sent. */
   text: string | null;
-  /** Download link of the PDF sent with a bill. */
-  documentUrl?: string | null;
+  header?: TemplateHeader | null;
   /** The record the message is about: exam date, lens order ID or invoice ID. */
   ref: string;
   status: MsgStatus;
@@ -46,7 +46,7 @@ export interface MessageDoc {
 export const messagesCol = () => db.collection(COL.messages);
 
 export type NewMessage = Pick<MessageDoc, 'cust' | 'kind' | 'type' | 'to' | 'template' | 'params' | 'ref' | 'by'> & {
-  documentUrl?: string | null;
+  header?: TemplateHeader | null;
 };
 
 /**
@@ -59,7 +59,7 @@ export async function createAndSend(id: string, m: NewMessage, wa: WaSettings): 
   const doc: MessageDoc = {
     ...m,
     text: messageText(m.kind, m.params),
-    documentUrl: m.documentUrl ?? null,
+    header: m.header ?? null,
     lang: wa.lang,
     date: istParts(new Date()).date,
     status: 'Queued',
@@ -88,7 +88,7 @@ const CLAIM_MS = 5 * 60 * 1000;
  * Sends (or re-sends) a Queued or Failed message. A short claim stops two runs sending
  * the same document at once.
  */
-export async function deliver(ref: DocumentReference, _wa: WaSettings): Promise<'sent' | 'failed' | 'exists'> {
+export async function deliver(ref: DocumentReference, wa: WaSettings): Promise<'sent' | 'failed' | 'exists'> {
   const today = istParts(new Date()).date;
   const claimed = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
@@ -106,19 +106,24 @@ export async function deliver(ref: DocumentReference, _wa: WaSettings): Promise<
   });
   if (!claimed) return 'exists';
 
+  if (!wa.phoneId) {
+    await markFailed(ref, claimed.attempts, 'The Meta phone number ID is not set in Settings, WhatsApp.', null, today);
+    return 'failed';
+  }
   try {
-    await sendTemplate({
+    const metaId = await sendTemplate({
+      phoneId: wa.phoneId,
       to: claimed.to,
       template: claimed.template,
+      lang: claimed.lang || wa.lang,
       params: claimed.params,
-      localId: ref.id,
-      ...(claimed.documentUrl ? { documentUrl: claimed.documentUrl } : {}),
+      ...(claimed.header ? { header: claimed.header } : {}),
     });
-    await ref.update({ status: 'Sent', error: null, errorCode: null, claimedAt: null, updatedAt: Timestamp.now() });
-    logger.info('WhatsApp sent', { id: ref.id });
+    await ref.update({ status: 'Sent', metaId, error: null, errorCode: null, claimedAt: null, updatedAt: Timestamp.now() });
+    logger.info('WhatsApp sent', { id: ref.id, metaId });
     return 'sent';
   } catch (e) {
-    const code = e instanceof WatiError ? e.code : null;
+    const code = e instanceof MetaError ? e.code : null;
     const msg = e instanceof Error ? e.message : String(e);
     await markFailed(ref, claimed.attempts, msg, code, today);
     logger.warn('WhatsApp send failed', { id: ref.id, code, msg });

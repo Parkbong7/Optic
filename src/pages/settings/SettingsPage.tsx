@@ -20,6 +20,8 @@ import {
   saveRole,
   saveUser,
   saveWa,
+  deviceTitle,
+  renameDevice,
   setDeviceApproved,
   setRolePerm,
   useDb,
@@ -28,7 +30,7 @@ import { useAccess } from '../../hooks/useAccess';
 import { LEVEL_LABELS, MODULES } from '../../lib/permissions';
 import { ROLE_IDS } from '../../data/seed';
 import { fmtDate, time12 } from '../../lib/format';
-import type { DbState, Level, ModuleKey } from '../../types';
+import type { DbState, Device, Level, ModuleKey } from '../../types';
 
 const TABS = ['Company', 'GST and billing', 'WhatsApp', 'Masters', 'Users', 'Roles', 'Devices', 'Audit log'] as const;
 type TabName = (typeof TABS)[number];
@@ -237,7 +239,9 @@ function WhatsAppTab() {
         <FieldGrid>
           <Field label="Send reminder after (months)" error={errors.months?.message}><Input type="number" min={1} max={24} disabled={!edit} {...register('months')} /></Field>
           <Field label="Send time (India time)" error={errors.time?.message}><Input type="time" disabled={!edit} {...register('time')} /></Field>
+          <Field label="Phone number ID from Meta" hint="Added when the shop goes live (PDF p.1)."><Input placeholder="Added when we go live" disabled={!edit} {...register('phoneId')} /></Field>
           <Field label="Reminder template name" error={errors.template?.message}><Input disabled={!edit} {...register('template')} /></Field>
+          <Field label="Template language code" hint="As shown in Meta, such as en or en_US." error={errors.lang?.message}><Input disabled={!edit} {...register('lang')} /></Field>
           <Field label="Glasses ready template name" error={errors.pickupTemplate?.message}><Input disabled={!edit} {...register('pickupTemplate')} /></Field>
           <Field label="Bill copy template name" error={errors.billTemplate?.message}><Input disabled={!edit} {...register('billTemplate')} /></Field>
           <Field label="Reminder message text" error={errors.text?.message} className="sm:col-span-2"><Textarea className="min-h-[120px]" disabled={!edit} {...register('text')} /></Field>
@@ -539,7 +543,7 @@ function RolesTab() {
       action={edit && <Button small variant="primary" icon="plus" onClick={() => setAdding(true)}>Add role</Button>}
     >
       <div className="mb-3">
-        <Chips value={role?.id ?? ''} options={s.roles.map((r) => r.id)} onChange={setRoleId} label="Role" />
+        <Chips value={role?.id ?? ''} options={s.roles.map((r) => r.id)} names={(id) => s.roles.find((r) => r.id === id)?.name || id} onChange={setRoleId} label="Role" />
       </div>
       <p className="mb-3 text-mute">
         {role ? s.roles.find((r) => r.id === role.id)?.name : ''}
@@ -607,21 +611,33 @@ function RoleAddModal({ open, onClose, onSaved }: { open: boolean; onClose: () =
 function DevicesTab() {
   const s = useDb();
   const toast = useToast();
+  const [naming, setNaming] = useState<{ device: Device; mode: 'approve' | 'rename' } | null>(null);
   return (
     <Card title="Devices">
       <p className="mb-2 text-mute">Each shop computer or phone is approved once by an admin. Staff can sign in only on approved devices (PDF p.3).</p>
       {isLive && <p className="mb-2 text-mute">A waiting device shows a code on its sign-in screen. Approve only the device whose code you can see.</p>}
+      <p className="mb-3 rounded-[9px] bg-blue2 px-3 py-2 text-sm text-ink">
+        <b>Tip:</b> install the app on each computer and phone (<b>Install app</b> on the sign-in screen or in the menu) and always open
+        it from there. A website cannot recognise the computer itself, so another browser or a private window on the same computer
+        asks for approval again.
+      </p>
       <Table
         heads={isLive ? ['Device', 'Code', 'Status', ''] : ['Device', 'Status', '']}
         rows={[...s.devices].sort((a, b) => Number(a.approved) - Number(b.approved)).map((d) => [
-          <b>{d.name}</b>,
+          <span>
+            <b className="block">{deviceTitle(d)}</b>
+            {d.label && d.label !== d.name && <span className="text-[13px] text-mute">{d.name}</span>}
+          </span>,
           ...(isLive ? [<span className="font-mono">{d.code ?? ''}</span>] : []),
           <Pill tone={d.approved ? 'ok' : 'warn'}>{d.approved ? 'Approved' : 'Waiting'}</Pill>,
           <span className="flex flex-wrap gap-3">
             {d.approved ? (
-              <TextButton className="text-bad" onClick={() => { setDeviceApproved(d.id, false); toast.show('Device access removed'); }}>Remove access</TextButton>
+              <>
+                <TextButton onClick={() => setNaming({ device: d, mode: 'rename' })}>Rename</TextButton>
+                <TextButton className="text-bad" onClick={() => { setDeviceApproved(d.id, false); toast.show('Device access removed'); }}>Remove access</TextButton>
+              </>
             ) : (
-              <Button small onClick={() => { setDeviceApproved(d.id, true); toast.show('Device approved'); }}>Approve</Button>
+              <Button small onClick={() => setNaming({ device: d, mode: 'approve' })}>Approve</Button>
             )}
             {isLive && !d.approved && (
               <TextButton onClick={() => void removeDevice(d.id).then((err) => toast.show(err ?? 'Device removed from the list'))}>Remove from list</TextButton>
@@ -630,7 +646,60 @@ function DevicesTab() {
         ])}
         empty="No devices yet."
       />
+      <DeviceNameModal
+        key={naming ? `${naming.device.id}-${naming.mode}` : 'none'}
+        naming={naming}
+        onClose={() => setNaming(null)}
+        onDone={(msg) => { setNaming(null); toast.show(msg); }}
+      />
     </Card>
+  );
+}
+
+/** Approve a device (or rename an approved one) with a name the shop recognises, like "Counter PC". */
+function DeviceNameModal({ naming, onClose, onDone }: {
+  naming: { device: Device; mode: 'approve' | 'rename' } | null;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
+  const d = naming?.device;
+  const [label, setLabel] = useState(d?.label || '');
+  const [error, setError] = useState('');
+  const approving = naming?.mode === 'approve';
+  return (
+    <FormModal
+      open={!!naming}
+      onClose={onClose}
+      title={approving ? 'Approve this device' : 'Rename device'}
+      submitLabel={approving ? 'Approve' : 'Save name'}
+      error={error}
+      onSubmit={() => {
+        if (!d) return;
+        const name = label.trim();
+        if (!name) return setError('Give the device a name.');
+        if (name.length > 40) return setError('Keep the name under 40 letters.');
+        if (approving) {
+          setDeviceApproved(d.id, true, name);
+          onDone(`${name} approved`);
+        } else {
+          renameDevice(d.id, name);
+          onDone('Device renamed');
+        }
+      }}
+    >
+      {d && (
+        <div className="grid gap-3">
+          <p className="text-mute">
+            {d.name}
+            {d.code ? <> · code <b className="font-mono text-ink">{d.code}</b></> : null}
+          </p>
+          {approving && d.code && <p className="text-sm text-mute">Check that this code is the one shown on the device you are approving.</p>}
+          <Field label="Device name" hint="A name you will recognise, such as Counter PC, Billing desk or Owner's phone.">
+            <Input autoFocus maxLength={40} value={label} onChange={(e) => { setLabel(e.target.value); setError(''); }} placeholder="Counter PC" />
+          </Field>
+        </div>
+      )}
+    </FormModal>
   );
 }
 

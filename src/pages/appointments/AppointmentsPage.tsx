@@ -95,8 +95,8 @@ export function AppointmentsPage() {
         {list.length ? (
           <ul className="grid">
             {list.map((a) => (
-              <li key={a.id} className="grid grid-cols-[78px_minmax(0,1fr)_auto] items-center gap-3 border-b border-line2 py-3 last:border-0">
-                <time className="num font-bold">{time12(a.time)}</time>
+              <li key={a.id} className="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 border-b sm:grid-cols-[78px_minmax(0,1fr)_auto] border-line2 py-3 last:border-0">
+                <time className="num font-bold whitespace-nowrap">{time12(a.time)}</time>
                 <div className="min-w-0">
                   <CustomerLink id={a.cust} />{' '}
                   <span className="text-[13px] text-mute">{s.customers.find((c) => c.id === a.cust)?.phone}</span>
@@ -106,14 +106,14 @@ export function AppointmentsPage() {
                     {a.note ? `: ${a.note}` : ''}
                   </span>
                 </div>
-                <div className="flex flex-nowrap items-center justify-end gap-2">
-                  <Status label={a.status} />
+                <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1 sm:flex-nowrap sm:justify-end">
+                  <span className="max-sm:hidden"><Status label={a.status} /></span>
                   <Select
                     aria-label={`Status for ${customerName(s, a.cust)}`}
                     value={a.status}
                     disabled={!can('appointments', 2)}
                     onChange={(e) => setApptStatus(a.id, e.target.value as Appt['status'])}
-                    className="w-[138px] shrink-0"
+                    className="min-w-0 flex-1 sm:w-[138px] sm:flex-none sm:shrink-0"
                   >
                     {APPT_STATUSES.map((st) => (
                       <option key={st}>{st}</option>

@@ -301,8 +301,9 @@ export const setWaOn = (on: boolean) => updateDoc(doc(db, 'settings/whatsapp'), 
 export const saveMasters = (m: Masters) => setDoc(doc(db, 'masters/lists'), strip(m));
 export const saveRole = (r: Role) => setDoc(doc(db, `roles/${r.id}`), { name: r.name, perms: r.perms });
 export const setRolePerms = (r: Role) => updateDoc(doc(db, `roles/${r.id}`), { perms: r.perms });
-export const setDeviceApproved = (id: string, approved: boolean, by: string) =>
-  updateDoc(doc(db, `devices/${id}`), { approved, approvedBy: by, approvedAt: serverTimestamp() });
+export const setDeviceApproved = (id: string, approved: boolean, by: string, label?: string) =>
+  updateDoc(doc(db, `devices/${id}`), { approved, approvedBy: by, approvedAt: serverTimestamp(), ...(label === undefined ? {} : { label }) });
+export const renameDevice = (id: string, label: string) => updateDoc(doc(db, `devices/${id}`), { label });
 
 /** Uploads the logo to Storage and returns its download address. */
 export async function uploadLogo(file: File): Promise<string> {
@@ -383,6 +384,9 @@ export interface RunSummary {
 export const runRemindersNow = async () => (await call<unknown, RunSummary>('runRemindersNow')({})).data;
 export const sendReminderNow = async (customerId: string) => (await call<unknown, { result: string }>('sendReminderNow')({ customerId })).data.result;
 export const retryMessage = (messageId: string) => call('retryMessage')({ messageId });
+/** The reply box in Chats. One request ID per typed message, so a double tap sends once. */
+export const sendReply = async (customerId: string, text: string, reqId: string) =>
+  (await call<unknown, { result: 'sent' | 'failed' | 'exists'; error?: string }>('sendReply')({ customerId, text, requestId: reqId })).data;
 
 /** Saves the bill PDF where the sendBill function reads it, then sends it on WhatsApp. */
 export async function sendBill(invoiceId: string, pdf: Uint8Array): Promise<string> {
@@ -510,7 +514,7 @@ export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'mast
       ),
       onSnapshot(
         collection(db, 'devices'),
-        (s) => h.apply({ devices: s.docs.map((d) => ({ id: d.id, name: String(d.get('name') ?? d.id), approved: d.get('approved') === true, code: String(d.get('code') ?? '') })) }),
+        (s) => h.apply({ devices: s.docs.map((d) => ({ id: d.id, name: String(d.get('name') ?? d.id), approved: d.get('approved') === true, code: String(d.get('code') ?? ''), label: String(d.get('label') ?? '') })) }),
         quiet,
       ),
       onSnapshot(

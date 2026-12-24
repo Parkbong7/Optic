@@ -354,7 +354,7 @@ export function seedState(deviceId: string, deviceName: string): DbState {
   for (const [cust, d, status] of MSGS) {
     D.msgs.push({ id: nid('m'), cust, date: addDays(T, d), type: 'Order ready for pickup', status });
   }
-  D.msgs.push({ id: nid('m'), cust: 'c8', date: addDays(T, -2), type: 'Customer reply', status: 'Received', text: 'Thank you, I will come on Saturday morning.' });
+  D.msgs.push({ id: nid('m'), cust: 'c8', date: T, type: 'Customer reply', status: 'Received', text: 'Thank you. Can I come on Saturday morning?', at: new Date(Date.now() - 2 * 3600e3).toISOString() });
 
   D.audit.push({ id: nid('l'), at: new Date().toISOString(), user: 'Shop Owner', action: 'Demo data created', record: 'Database' });
   return D;

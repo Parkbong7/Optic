@@ -1,5 +1,6 @@
 // App frame: navy side menu on desktop, a slide-in drawer on phones and tablets (reference: responsive shell).
 
+import { InstallApp } from '../InstallApp';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { Icon } from '../ui/Icon';
@@ -62,6 +63,7 @@ function UserFooter({ s }: { s: DbState }) {
   const action = "grid size-11 shrink-0 place-items-center rounded-[9px] text-[#c9d6f2] hover:bg-navy2";
   return (
     <div className="mt-auto pt-4">
+      <InstallApp variant="menu" />
       {isLive && (
         <div className="mb-1 flex justify-end">
           <button type="button" aria-label="Lock the app" title="Lock the app" onClick={lockApp} className={action}>
@@ -125,7 +127,7 @@ export function AppShell() {
       </aside>
 
       <div className="min-w-0">
-        <div className="sticky top-0 z-10 flex items-center gap-2.5 bg-navy px-3 py-1.5 font-bold text-white md:hidden">
+        <div className="sticky top-0 z-10 flex items-center gap-2.5 bg-navy px-3 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 font-bold text-white md:hidden">
           <button
             type="button"
             aria-label="Open menu"

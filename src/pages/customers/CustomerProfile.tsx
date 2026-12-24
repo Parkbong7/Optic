@@ -152,7 +152,7 @@ export function CustomerProfile() {
               <Stat label="Pupil distance" value={e.pd ? `${e.pd} mm` : '-'} />
               <Stat label="Eye pressure R / L" value={e.iop[0] !== '' ? `${e.iop[0]} / ${e.iop[1]}` : '-'} note="mmHg" />
             </div>
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
               <Card title="Power change by visit">
                 <TrendChart
                   kind="line"

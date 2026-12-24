@@ -48,6 +48,8 @@ export interface Device {
   approved: boolean;
   /** Short code shown on the waiting device (live mode), so the admin approves the right one. */
   code?: string;
+  /** The name the admin gave it, such as "Counter PC". `name` keeps what the browser reported. */
+  label?: string;
 }
 
 export interface Company {

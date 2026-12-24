@@ -75,13 +75,13 @@ async function device(deviceId: string, deviceName: unknown) {
     const name = typeof deviceName === 'string' ? deviceName.slice(0, 60) : 'New device';
     await ref.create({ name, approved: false, code: deviceCode(deviceId), requestedAt: Timestamp.now(), branchId: BRANCH });
   }
-  return { approved: dev.get('approved') === true, name: String(dev.get('name') ?? deviceId) };
+  return { approved: dev.get('approved') === true, name: deviceLabel(dev, deviceId) };
 }
 
 const approvedDevice = async (deviceId: unknown) => {
   if (!isDeviceId(deviceId)) throw new HttpsError('invalid-argument', 'This browser has no device ID. Reload the page.');
   const dev = await devices().doc(deviceId).get();
-  return dev.get('approved') === true ? { ref: dev.ref, name: String(dev.get('name') ?? deviceId) } : null;
+  return dev.get('approved') === true ? { ref: dev.ref, name: deviceLabel(dev, deviceId) } : null;
 };
 
 /** Checks a PIN and counts the attempt. */
@@ -99,6 +99,11 @@ async function checkPin(uid: string, pin: string) {
 
 /** No more than this many devices may wait for approval, so the list cannot be flooded. */
 const MAX_PENDING_DEVICES = 20;
+
+
+/** The name the admin gave the device ("Counter PC"), else what the browser reported ("Windows · Chrome"). */
+const deviceLabel = (dev: { get: (f: string) => unknown }, id: string): string =>
+  String(dev.get('label') || dev.get('name') || id);
 
 export type LoginOptions =
   | { status: 'setup' }
@@ -156,7 +161,7 @@ export const pinLogin = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): 
   const result = await checkPin(userId, pin);
 
   const name = String(user.name ?? userId);
-  const where = String(dev.get('name') ?? deviceId);
+  const where = deviceLabel(dev, deviceId);
   if (!result.ok) {
     if (result.reason === 'locked') await audit(name, 'Name locked after wrong PINs', where);
     return result;

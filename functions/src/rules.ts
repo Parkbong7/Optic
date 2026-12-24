@@ -1,7 +1,7 @@
 // Pure WhatsApp rules: dates in India time, phone numbers, reminder eligibility, status order,
 // STOP replies and the webhook signature. No Firebase imports, so everything here is unit tested.
 
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 // ---------- dates (all stored as YYYY-MM-DD in India time, like the frontend) ----------
 
@@ -129,12 +129,11 @@ export function nextStatus(current: MsgStatus, incoming: MsgStatus): MsgStatus {
   return (RANK[incoming] ?? 0) > (RANK[current] ?? 0) ? incoming : current;
 }
 
-export const WATI_STATUS: Record<string, MsgStatus> = {
-  templateMessageSent_v2: 'Sent',
-  sentMessageDELIVERED_v2: 'Delivered',
-  sentMessageREAD_v2: 'Read',
-  sentMessageREPLIED_v2: 'Read',
-  templateMessageFailed: 'Failed',
+export const META_STATUS: Record<string, MsgStatus> = {
+  sent: 'Sent',
+  delivered: 'Delivered',
+  read: 'Read',
+  failed: 'Failed',
 };
 
 /** A failed message is retried on the next day's run, up to three times (PDF p.3, step 5). */
@@ -164,11 +163,17 @@ export function isStopReply(text: string | undefined | null): boolean {
   return STOP_WORDS.has(t);
 }
 
-// ---------- webhook key ----------
+// ---------- webhook signature ----------
 
-/** Compares the key in the webhook URL with the secret, in constant time. */
-export function validKey(given: string, secret: string): boolean {
-  const a = Buffer.from(given);
-  const b = Buffer.from(secret);
-  return b.length > 0 && a.length === b.length && timingSafeEqual(a, b);
+/** Checks Meta's X-Hub-Signature-256 header against the raw request body and the app secret. */
+export function validSignature(rawBody: Buffer, header: string | undefined, appSecret: string): boolean {
+  if (!header?.startsWith('sha256=') || !appSecret) return false;
+  const expected = createHmac('sha256', appSecret).update(rawBody).digest();
+  let given: Buffer;
+  try {
+    given = Buffer.from(header.slice(7), 'hex');
+  } catch {
+    return false;
+  }
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }

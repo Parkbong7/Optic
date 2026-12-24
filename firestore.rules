@@ -73,8 +73,10 @@ service cloud.firestore {
     match /devices/{deviceId} {
       allow read: if can('setup', 1);
       allow update: if can('setup', 2)
-        && changed().hasOnly(['approved', 'name', 'approvedBy', 'approvedAt'])
-        && request.resource.data.approved is bool;
+        && changed().hasOnly(['approved', 'name', 'label', 'approvedBy', 'approvedAt'])
+        && request.resource.data.approved is bool
+        && (!('label' in request.resource.data)
+          || (request.resource.data.label is string && request.resource.data.label.size() <= 40));
       allow create, delete: if false;
     }
 

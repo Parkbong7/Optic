@@ -32,7 +32,7 @@ export function LensOrdersPage() {
           </Button>
         }
       />
-      <div className="grid auto-cols-[minmax(200px,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2 md:auto-cols-auto md:grid-flow-row md:grid-cols-5">
+      <div className="grid gap-3 pb-2 sm:auto-cols-[minmax(200px,1fr)] sm:grid-flow-col sm:overflow-x-auto md:auto-cols-auto md:grid-flow-row md:grid-cols-5">
         {ORDER_FLOW.map((st, k) => {
           const items = s.orders.filter((o) => o.status === st);
           return (

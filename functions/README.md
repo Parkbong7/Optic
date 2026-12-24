@@ -45,19 +45,19 @@ The bill maths is the same as the app's; `src/billing.test.ts` checks the two ag
 | Function | Kind | What it does |
 | --- | --- | --- |
 | `dailyReminders` | Scheduled, every 15 min | Runs once a day at the send time in Settings (India time). Sends the checkup reminder, skips opted-out / already reminded / visit booked, retries yesterday's failures (3 retries at most). |
-| `whatsappWebhook` | HTTPS | WATI calls it with sent / delivered / read / failed, and with customer replies. `STOP` opts the customer out. |
+| `whatsappWebhook` | HTTPS | Meta calls it with sent / delivered / read / failed, and with customer replies. `STOP` opts the customer out. |
 | `onEyeExamCreated` | Firestore trigger | Sets the customer's `lastCheckup` and `nextCheckup`. |
 | `onCustomerWritten` | Firestore trigger | Keeps `waPhone` (e.g. `919000055501`) so a STOP reply finds the customer. |
 | `onLensOrderReady` | Firestore trigger | Sends the "glasses ready" message once when an order becomes Ready. |
 | `runRemindersNow`, `sendReminderNow`, `retryMessage`, `sendBill` | Callable | The buttons on the WhatsApp page and the bill. Each checks the caller's role. |
+| `sendReply` | Callable | The reply box in WhatsApp, Chats. Sends typed text only within 24 hours of the customer's last message (WhatsApp's rule); never retried by itself. |
 
 Duplicate protection: a reminder's document ID is `reminder_{customer}_{lastCheckup}`, a pickup's is
 `pickup_{order}`; Firestore refuses a second create, so nothing is sent twice.
 
-## Templates to create in WATI
+## Templates to submit in Meta (WhatsApp Manager → Message templates)
 
-Create these in WATI with the same names. WATI variables have names; keep them in the order below.
-The `bill_copy` Document header needs a variable link, such as `{{pdf_url}}`.
+Language: English (note the code Meta shows, `en` or `en_US`, and enter it in Settings → WhatsApp).
 
 **`eye_checkup_reminder`**, category Utility (Meta may move it to Marketing):
 
@@ -82,8 +82,9 @@ Samples: `Priya`, `GST-0012`, `Rs. 2,400`, `Clear View Opticals`
 ```sh
 firebase functions:secrets:set PIN_PEPPER              # long random string; never change it after users exist
 firebase functions:secrets:set SETUP_CODE              # one-time code typed on the first-time setup screen
-firebase functions:secrets:set WATI_TOKEN              # WATI API token
-firebase functions:secrets:set WATI_WEBHOOK_KEY        # any long random string you choose
+firebase functions:secrets:set WHATSAPP_TOKEN          # permanent system-user token
+firebase functions:secrets:set WHATSAPP_APP_SECRET     # Meta app → Settings → Basic → App secret
+firebase functions:secrets:set WHATSAPP_VERIFY_TOKEN   # any long random string you choose
 ```
 
 For the emulators these come from `functions/.secret.local` (not committed).
@@ -102,9 +103,9 @@ functions' service account (`<project-number>-compute@developer.gserviceaccount.
 role **Service Account Token Creator** (Google Cloud → IAM → Grant access). Without it, setup and
 PIN sign-in fail with `iam.serviceAccounts.signBlob` permission denied.
 
-Then in WATI → Webhooks, add
-`https://asia-south1-<project-id>.cloudfunctions.net/whatsappWebhook?key=<WATI_WEBHOOK_KEY>`
-with the events: message received, template message sent and failed, delivered, read and replied.
+Then in the Meta app → WhatsApp → Configuration → Webhook:
+callback URL `https://asia-south1-<project-id>.cloudfunctions.net/whatsappWebhook`,
+verify token = the `WHATSAPP_VERIFY_TOKEN` value, and subscribe to the **messages** field.
 
 Backup (phase 6): create a bucket in the same region, e.g. `gs://shifa-live-backups`, give the
 project's default service account the roles **Cloud Datastore Import Export Admin** and
@@ -112,7 +113,7 @@ project's default service account the roles **Cloud Datastore Import Export Admi
 Test a restore once (`gcloud firestore import gs://.../<date>` into the test project).
 
 Optional: set `ENFORCE_APP_CHECK=true` in `functions/.env` once App Check is on in the app (Phase 1).
-`WATI_BASE_URL` in `functions/.env` is the WATI server of the account.
+`WHATSAPP_GRAPH_VERSION` (default `v23.0`) can be raised in `functions/.env` when Meta retires a version.
 
 ## Firestore fields the functions read
 

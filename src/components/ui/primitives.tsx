@@ -203,12 +203,12 @@ export function KpiStrip({ items }: { items: { label: string; value: ReactNode; 
           <a
             key={k.label}
             href={k.to}
-            className="block border-line px-4 py-4 hover:bg-blue2 md:px-[18px] [&:not(:nth-child(2n+1))]:border-l max-md:border-b md:[&:not(:first-child)]:border-l"
+            className="block border-line px-4 py-4 hover:bg-blue2 md:px-[18px] [&:not(:nth-child(2n+1))]:border-l max-md:border-b max-md:[&:last-child:nth-child(odd)]:col-span-2 md:[&:not(:first-child)]:border-l"
           >
             {inner}
           </a>
         ) : (
-          <div key={k.label} className="border-line px-4 py-4 md:px-[18px] [&:not(:nth-child(2n+1))]:border-l max-md:border-b md:[&:not(:first-child)]:border-l">
+          <div key={k.label} className="border-line px-4 py-4 md:px-[18px] [&:not(:nth-child(2n+1))]:border-l max-md:border-b max-md:[&:last-child:nth-child(odd)]:col-span-2 md:[&:not(:first-child)]:border-l">
             {inner}
           </div>
         );
@@ -226,7 +226,7 @@ export function Tabs<T extends string>({ value, options, onChange, label }: {
   label: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
+    <div role="tablist" aria-label={label} className="mb-4 flex gap-1 border-b border-line max-sm:flex-wrap max-sm:gap-2 max-sm:border-b-0 sm:overflow-x-auto">
       {options.map((o) => (
         <button
           key={o}
@@ -234,8 +234,10 @@ export function Tabs<T extends string>({ value, options, onChange, label }: {
           role="tab"
           aria-selected={value === o}
           onClick={() => onChange(o)}
-          className={`min-h-11 shrink-0 border-b-[3px] px-3.5 font-semibold ${
-            value === o ? 'border-blue text-blue' : 'border-transparent text-mute hover:text-ink'
+          className={`min-h-11 shrink-0 border-b-[3px] px-3.5 font-semibold max-sm:min-h-10 max-sm:rounded-full max-sm:border ${
+            value === o
+              ? 'border-blue text-blue max-sm:bg-blue max-sm:text-white'
+              : 'border-transparent text-mute hover:text-ink max-sm:border-line max-sm:bg-white'
           }`}
         >
           {o}
@@ -245,11 +247,13 @@ export function Tabs<T extends string>({ value, options, onChange, label }: {
   );
 }
 
-export function Chips<T extends string>({ value, options, onChange, label }: {
+export function Chips<T extends string>({ value, options, onChange, label, names }: {
   value: T;
   options: readonly T[];
   onChange: (v: T) => void;
   label: string;
+  /** What to show for each option, when the value is an ID. */
+  names?: (o: T) => string;
 }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
@@ -263,7 +267,7 @@ export function Chips<T extends string>({ value, options, onChange, label }: {
             value === o ? 'border-navy bg-navy text-white' : 'border-line bg-white hover:border-blue'
           }`}
         >
-          {o}
+          {names ? names(o) : o}
         </button>
       ))}
     </div>

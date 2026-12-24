@@ -358,24 +358,43 @@ export function approveThisDeviceDemo(): void {
   );
 }
 
-export function setDeviceApproved(deviceId: string, approved: boolean): void {
-  if (LIVE) {
-    // The function writes its own audit entry for removals; approvals are logged here.
-    const by = currentUser()?.name ?? '';
-    commit((d) => {
-      const x = d.devices.find((y) => y.id === deviceId);
-      if (x) x.approved = approved;
-    }, { action: approved ? 'Device approved' : 'Device access removed', record: state.devices.find((x) => x.id === deviceId)?.name ?? deviceId });
-    toLive((m) => m.setDeviceApproved(deviceId, approved, by));
-    return;
-  }
+/** The name to show for a device: the admin's label, else what the browser reported. */
+export const deviceTitle = (d: { name: string; label?: string }): string => d.label?.trim() || d.name;
+
+/**
+ * Approves a device or takes its access away. When approving, `label` is the name the admin
+ * gives it ("Counter PC"), so the list shows which shop computer or phone it is.
+ */
+export function setDeviceApproved(deviceId: string, approved: boolean, label?: string): void {
+  const clean = label === undefined ? undefined : label.trim().slice(0, 40);
+  const before = state.devices.find((x) => x.id === deviceId);
+  const record = clean || (before ? deviceTitle(before) : deviceId);
   commit(
     (d) => {
       const x = d.devices.find((y) => y.id === deviceId);
-      if (x) x.approved = approved;
+      if (!x) return;
+      x.approved = approved;
+      if (clean !== undefined) x.label = clean;
     },
-    { action: approved ? 'Device approved' : 'Device access removed', record: state.devices.find((x) => x.id === deviceId)?.name ?? deviceId },
+    { action: approved ? 'Device approved' : 'Device access removed', record },
   );
+  if (LIVE) {
+    const by = currentUser()?.name ?? '';
+    toLive((m) => m.setDeviceApproved(deviceId, approved, by, clean));
+  }
+}
+
+/** Renames an approved device in the list. */
+export function renameDevice(deviceId: string, label: string): void {
+  const clean = label.trim().slice(0, 40);
+  commit(
+    (d) => {
+      const x = d.devices.find((y) => y.id === deviceId);
+      if (x) x.label = clean;
+    },
+    { action: 'Device renamed', record: clean || deviceId },
+  );
+  if (LIVE) toLive((m) => m.renameDevice(deviceId, clean));
 }
 
 // ---------- customers and checkups ----------
@@ -999,6 +1018,31 @@ export function queueReminder(custId: string, status: 'Sent' | 'Queued' = 'Sent'
   commit((d) => {
     d.msgs.push({ id: nid(d, 'm'), cust: custId, date: today(), type: 'Checkup reminder', status });
   });
+}
+
+/** WhatsApp allows a typed reply only this long after the customer's last message. */
+export const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The reply box in WhatsApp, Chats. Live: the server sends it through Meta and checks the 24-hour
+ * window again. Returns null when sent, or a message to show.
+ */
+export async function sendChatReply(custId: string, text: string, reqId: string): Promise<string | null> {
+  const body = text.trim();
+  if (!body) return 'Type a message first.';
+  if (liveModule) {
+    const m = await liveModule;
+    try {
+      const r = await m.sendReply(custId, body, reqId);
+      return r.result === 'failed' ? `WhatsApp did not accept it: ${r.error ?? 'unknown reason'}` : null;
+    } catch (e) {
+      return m.errorText(e);
+    }
+  }
+  commit((d) => {
+    d.msgs.push({ id: nid(d, 'm'), cust: custId, date: today(), type: 'Reply', status: 'Sent', text: body, at: new Date().toISOString() });
+  });
+  return null;
 }
 
 /** Demo: marks reminders as sent in the log. The real job runs on the server at 10:00 (PDF p.3). */

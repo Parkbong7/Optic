@@ -120,7 +120,7 @@ export function BillingPage() {
           </div>
         </div>
 
-        <Card className="h-fit xl:sticky xl:top-4" title="Current bill" action={cart.lines.length > 0 && editable ? <TextButton onClick={() => clearCart()}>Clear</TextButton> : null}>
+        <Card id="current-bill" className="h-fit scroll-mt-16 xl:sticky xl:top-4" title="Current bill" action={cart.lines.length > 0 && editable ? <TextButton onClick={() => clearCart()}>Clear</TextButton> : null}>
           <div className="flex items-end gap-2">
             <Field label="Customer" className="flex-1">
               <Select value={cart.cust} onChange={(e) => updateCart({ cust: e.target.value })} disabled={!editable}>
@@ -262,6 +262,21 @@ export function BillingPage() {
 
       <CustomerFormModal open={adding} onClose={() => setAdding(false)} onSaved={(id) => updateCart({ cust: id })} />
       <InvoiceModal invoiceId={invoiceId} onClose={() => setInvoiceId(null)} />
+
+      {/* Phones and tablets: the bill sits below the items, so keep a way to reach it in view. */}
+      {cart.lines.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-white/95 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] shadow-[0_-4px_14px_#0a1d4714] backdrop-blur md:left-[212px] xl:hidden">
+          <button
+            type="button"
+            onClick={() => document.getElementById('current-bill')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl bg-blue px-4 font-semibold text-white hover:bg-blue-hover"
+          >
+            <span>View bill · {cart.lines.reduce((n, l) => n + l.qty, 0)} {cart.lines.reduce((n, l) => n + l.qty, 0) === 1 ? 'item' : 'items'}</span>
+            <span className="num">{inr(totals.total)} before GST</span>
+          </button>
+        </div>
+      )}
+      {cart.lines.length > 0 && <div className="h-20 xl:hidden" aria-hidden="true" />}
     </>
   );
 }

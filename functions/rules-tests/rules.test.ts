@@ -166,6 +166,13 @@ describe('devices', () => {
   it('a browser cannot register itself as approved', async () => {
     await assertFails(setDoc(doc(as('admin'), 'devices/d2'), { name: 'Mine', approved: true }));
   });
+  it('admin names a device; the name is short text; a viewer cannot rename', async () => {
+    await assertSucceeds(updateDoc(doc(as('admin'), 'devices/d1'), { label: 'Counter PC' }));
+    await assertSucceeds(updateDoc(doc(as('admin'), 'devices/d1'), { approved: true, label: 'Billing desk', approvedBy: 'Owner' }));
+    await assertFails(updateDoc(doc(as('admin'), 'devices/d1'), { label: 'x'.repeat(41) }));
+    await assertFails(updateDoc(doc(as('admin'), 'devices/d1'), { label: 5 }));
+    await assertFails(updateDoc(doc(as('viewer'), 'devices/d1'), { label: 'Mine' }));
+  });
 });
 
 describe('audit log', () => {

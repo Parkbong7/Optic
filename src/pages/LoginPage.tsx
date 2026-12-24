@@ -2,6 +2,7 @@
 // then unlock with the PIN an admin gave them. While they stay signed in, opening or locking the app only asks
 // for the PIN. The demo keeps the name and 4-digit PIN screen.
 
+import { InstallApp, InstallTip } from '../components/InstallApp';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useForm } from 'react-hook-form';
@@ -77,6 +78,7 @@ function Layout({ shop, logo, children }: { shop: string; logo?: string; childre
           <h1 className="text-[34px]">{shop || 'Optical CRM'}</h1>
         </div>
         {children}
+        <InstallApp variant="light" />
       </div>
     </div>
   );
@@ -173,6 +175,7 @@ function LiveSignIn() {
           </p>
           <p className="my-4 text-center font-mono text-3xl font-bold tracking-widest text-navy" aria-label={`Device code ${opts.code}`}>{opts.code}</p>
           <Button disabled={checking} onClick={() => void refresh()}>{checking ? 'Checking…' : 'Check again'}</Button>
+          <InstallTip />
         </Panel>
       )}
       {!error && opts?.status === 'approved' && <EmailSignIn legacy={opts.users} onLocked={() => void refresh()} />}
@@ -320,6 +323,7 @@ function LockScreen({ session: { info, message } }: { session: Locked }) {
           <p className="text-mute">Ask an admin to approve the device with this code in Settings → Devices.</p>
           <p className="my-4 text-center font-mono text-3xl font-bold tracking-widest text-navy">{info.code}</p>
           <Button onClick={() => void retrySession()}>Check again</Button>
+          <InstallTip />
         </Panel>
       );
     }

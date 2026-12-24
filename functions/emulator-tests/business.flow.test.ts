@@ -131,3 +131,60 @@ describe('expenses and daily totals (phase 4)', () => {
     expect(t).toMatchObject({ bills: 1, gstBills: 0, cancelled: 1, sales: 1500, cogs: 600, grossProfit: 900, collected: 1500, expensesPaid: 120 });
   });
 });
+
+describe('WhatsApp reply box', () => {
+  // Customer messages come from the webhook, which the browser cannot write; seed them as the server would.
+  const seedReply = (id: string, cust: string, hoursAgo: number) =>
+    fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/messages/${id}`, {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          cust: { stringValue: cust },
+          kind: { stringValue: 'reply' },
+          type: { stringValue: 'Customer reply' },
+          text: { stringValue: 'Are my glasses ready?' },
+          to: { stringValue: '919876543210' },
+          status: { stringValue: 'Received' },
+          metaId: { stringValue: `wamid.${id}` },
+          date: { stringValue: todayIst() },
+          createdAt: { timestampValue: new Date(Date.now() - hoursAgo * 3600e3).toISOString() },
+        },
+      }),
+    }).then((r) => expect(r.ok).toBe(true));
+  const reply = fn<{ result: string; error?: string }>('sendReply');
+
+  beforeAll(async () => {
+    await setDoc(doc(fs(), 'settings/whatsapp'), { phoneId: '1234567890' }, { merge: true });
+    await setDoc(doc(fs(), 'customers/w1'), { name: 'Nila K', phone: '+91 98765 43210', optIn: true, branchId: 'main' });
+    await setDoc(doc(fs(), 'customers/w2'), { name: 'Ravi S', phone: '+91 98765 43211', optIn: true, branchId: 'main' });
+  });
+
+  it('refuses a typed reply when the customer has not written', async () => {
+    expect(await errCode(reply({ customerId: 'w1', requestId: rid(), text: 'Hello' }))).toBe('functions/failed-precondition');
+  });
+
+  it('refuses a typed reply when the customer wrote more than 24 hours ago', async () => {
+    await seedReply('reply_old_w2', 'w2', 25);
+    expect(await errCode(reply({ customerId: 'w2', requestId: rid(), text: 'Hello' }))).toBe('functions/failed-precondition');
+  });
+
+  it('refuses an empty reply', async () => {
+    await seedReply('reply_new_w1', 'w1', 1);
+    expect(await errCode(reply({ customerId: 'w1', requestId: rid(), text: '   ' }))).toBe('functions/invalid-argument');
+  });
+
+  it('within 24 hours, sends once and logs the reply in the chat', async () => {
+    const requestId = rid();
+    // The emulator has no real Meta token, so Meta refuses it: the reply is saved as not delivered.
+    const r = await reply({ customerId: 'w1', requestId, text: 'Yes, they are ready. Come any time after 11.' });
+    expect(['sent', 'failed']).toContain(r.result);
+    const m = await getDoc(doc(fs(), `messages/chat_${requestId}`));
+    expect(m.get('kind')).toBe('chat');
+    expect(m.get('text')).toBe('Yes, they are ready. Come any time after 11.');
+    expect(m.get('to')).toBe('919876543210');
+    expect(m.get('nextRetry')).toBeNull();
+    // A double tap does not send it twice.
+    expect((await reply({ customerId: 'w1', requestId, text: 'Yes, they are ready. Come any time after 11.' })).result).toBe('exists');
+  });
+});
