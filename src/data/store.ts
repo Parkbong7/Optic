@@ -11,6 +11,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { calc, discountOf, isLensProduct, nextBillNumber, stockAt } from '../lib/billing';
+import { logoDataUrl } from '../lib/image';
 import { addDays, digits, today } from '../lib/format';
 import { LIVE } from '../lib/firebase';
 import { ROLE_IDS, seedState } from './seed';
@@ -1075,29 +1076,25 @@ export function saveCompany(input: Omit<DbState['company'], 'logo' | 'gstPrefix'
   toLive((m) => m.saveCompany(state.company));
 }
 
-export function saveCompanyLogo(dataUrl: string): void {
-  commit((d) => (d.company.logo = dataUrl), { action: 'Logo changed', record: 'Company' });
-  toLive((m) => m.saveCompany(state.company));
-}
-
-/** Logo upload: kept inside the data in the demo, uploaded to Storage in live mode. */
+/** Saves the logo, made small, inside the company settings. Returns an error message, or null when saved. */
 export async function uploadCompanyLogo(file: File): Promise<string | null> {
-  if (file.size > 3e5 || !/^image\/(png|jpeg|webp)$/.test(file.type)) return 'Choose a PNG or JPG under 300 KB.';
+  if (file.size > 5e6 || !/^image\/(png|jpeg|webp)$/.test(file.type)) return 'Choose a PNG or JPG under 5 MB.';
+  let logo: string;
+  try {
+    logo = await logoDataUrl(file);
+  } catch {
+    return 'This picture could not be opened. Choose another PNG or JPG.';
+  }
   if (liveModule) {
+    const m = await liveModule;
     try {
-      saveCompanyLogo(await (await liveModule).uploadLogo(file));
-      return null;
+      // Wait for the server, so "Logo updated" is only shown once it is really saved.
+      await m.saveCompany({ ...state.company, logo });
     } catch (e) {
-      return (await liveModule).errorText(e);
+      return m.errorText(e);
     }
   }
-  const url = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-  saveCompanyLogo(url);
+  commit((d) => (d.company.logo = logo), { action: 'Logo changed', record: 'Company' });
   return null;
 }
 

@@ -35,7 +35,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
-import { connectStorageEmulator, getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage';
+import { connectStorageEmulator, getStorage, ref, uploadBytes } from 'firebase/storage';
 import { APP_CHECK_SITE_KEY, FUNCTIONS_REGION, USE_EMULATORS, firebaseConfig } from '../lib/firebase';
 import {
   MODULE_KEYS,
@@ -304,13 +304,6 @@ export const setRolePerms = (r: Role) => updateDoc(doc(db, `roles/${r.id}`), { p
 export const setDeviceApproved = (id: string, approved: boolean, by: string, label?: string) =>
   updateDoc(doc(db, `devices/${id}`), { approved, approvedBy: by, approvedAt: serverTimestamp(), ...(label === undefined ? {} : { label }) });
 export const renameDevice = (id: string, label: string) => updateDoc(doc(db, `devices/${id}`), { label });
-
-/** Uploads the logo to Storage and returns its download address. */
-export async function uploadLogo(file: File): Promise<string> {
-  const r = ref(storage, `branding/logo-${Date.now()}`);
-  await uploadBytes(r, file, { contentType: file.type });
-  return getDownloadURL(r);
-}
 
 /** Audit entries carry the signed-in user and the server's time; the rules check both. */
 export function audit(user: string, action: string, record: string) {

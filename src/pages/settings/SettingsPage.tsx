@@ -119,10 +119,16 @@ function CompanyTab() {
   });
   useEffect(() => reset({ name: s.company.name, tag: s.company.tag, phone: s.company.phone, email: s.company.email, address: s.company.address }), [s.company.name, s.company.tag, s.company.phone, s.company.email, s.company.address, reset]);
 
+  const [logoBusy, setLogoBusy] = useState(false);
+  const [logoError, setLogoError] = useState('');
   const onLogo = async (file: File | undefined) => {
     if (!file) return;
+    setLogoError('');
+    setLogoBusy(true);
     const err = await uploadCompanyLogo(file);
-    toast.show(err ?? 'Logo updated');
+    setLogoBusy(false);
+    setLogoError(err ?? '');
+    if (!err) toast.show('Logo updated');
   };
 
   return (
@@ -142,9 +148,10 @@ function CompanyTab() {
           <Field label="Address" className="sm:col-span-2"><Textarea disabled={!edit} {...register('address')} /></Field>
           <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
             {s.company.logo && <img src={s.company.logo} alt="Current logo" className="h-16 max-w-[180px] rounded-[10px] border border-line object-contain p-1.5" />}
-            <Field label="Logo (PNG or JPG, under 300 KB)">
-              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!edit} onChange={(e) => void onLogo(e.target.files?.[0])} className="mt-1 block min-h-11 text-sm" />
+            <Field label="Logo (PNG or JPG, under 5 MB). Saved as soon as you choose it." error={logoError}>
+              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!edit || logoBusy} onChange={(e) => void onLogo(e.target.files?.[0])} className="mt-1 block min-h-11 text-sm" />
             </Field>
+            {logoBusy && <p role="status" className="text-sm text-mute">Saving logo…</p>}
           </div>
         </FieldGrid>
         <div className="mt-4">

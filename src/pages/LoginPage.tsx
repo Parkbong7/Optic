@@ -2,6 +2,7 @@
 // then unlock with the PIN an admin gave them. While they stay signed in, opening or locking the app only asks
 // for the PIN. The demo keeps the name and 4-digit PIN screen.
 
+import shifaLogo from '../assets/shifa-opticals-logo.svg';
 import { InstallApp, InstallTip } from '../components/InstallApp';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
@@ -59,20 +60,26 @@ export function LoginPage() {
   return <LiveSignIn />;
 }
 
+/** Left side of the sign-in screen: shop logo and tagline. Decorative, hidden on phones. */
+function BrandPanel() {
+  return (
+    <div aria-hidden="true" className="hidden bg-navy md:block">
+      {/* Stays in view while a long form (first setup) scrolls. */}
+      <div className="sticky top-0 flex h-dvh flex-col items-center justify-center gap-[5vh] px-8 py-8 text-center">
+        <img src={shifaLogo} alt="" width={1128} height={1330} className="h-auto max-h-[54vh] w-auto max-w-full" />
+        <p className="text-2xl font-bold leading-snug text-balance text-white lg:text-3xl">See clearly. Look your best.</p>
+      </div>
+    </div>
+  );
+}
+
 function Layout({ shop, logo, children }: { shop: string; logo?: string; children: ReactNode }) {
   return (
     <div className="grid min-h-dvh bg-white md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-      <div aria-hidden="true" className="hidden flex-col items-center justify-center gap-1 overflow-hidden bg-navy px-6 py-10 text-center font-extrabold text-white md:flex">
-        {[['E', 96], ['FP', 56], ['TOZ', 40], ['LPED', 30], ['PECFD', 22], ['EDFCZP', 16], ['FELOPZD', 12]].map(([t, z]) => (
-          <div key={String(t)} className="tracking-[0.32em]" style={{ fontSize: Number(z) }}>
-            {t}
-          </div>
-        ))}
-        <p className="mt-6 max-w-[34ch] text-base font-medium text-[#b9c9ec]">
-          Customers, eye records, billing and stock for your optical shop, in one place.
-        </p>
-      </div>
+      <BrandPanel />
       <div className="mx-auto w-full max-w-[560px] self-center px-6 py-10 sm:px-12">
+        {/* Phones do not show the brand panel, so the logo sits above the form. */}
+        <img src={shifaLogo} alt="" width={1128} height={1330} className="mx-auto mb-6 h-36 w-auto md:hidden" />
         <div className="mb-1.5 flex items-center gap-3">
           {logo && <img src={logo} alt="" className="size-12 rounded-[10px] border border-line object-contain p-1" />}
           <h1 className="text-[34px]">{shop || 'Optical CRM'}</h1>
