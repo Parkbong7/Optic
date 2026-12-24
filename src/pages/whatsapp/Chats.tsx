@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CustomerLink } from '../../components/CustomerLink';
+import { Hourglass } from '../../components/ui/Hourglass';
 import { Button, Empty, Pill, SearchBox } from '../../components/ui/primitives';
 import { useToast } from '../../components/ui/forms';
 import { REPLY_WINDOW_MS, sendChatReply } from '../../data/store';
@@ -210,7 +211,7 @@ function ReplyBox({ cust, msgs, canReply }: { cust: string; msgs: Msg[]; canRepl
           disabled={sending}
           className="min-h-12 w-full flex-1 resize-y rounded-[9px] border border-[#c3cfe4] bg-white px-3 py-2 text-base"
         />
-        <Button variant="primary" type="submit" disabled={sending || !text.trim()}>{sending ? 'Sending…' : 'Send'}</Button>
+        <Button variant="primary" type="submit" disabled={sending || !text.trim()}>{sending ? <><Hourglass /> Sending…</> : 'Send'}</Button>
       </div>
       {error && <p role="alert" className="mt-2 rounded-[9px] bg-badb px-3 py-2 text-sm font-semibold text-bad">{error}</p>}
       <p className="mt-2 text-xs text-mute">You can reply until {until}, 24 hours after the customer's last message.</p>

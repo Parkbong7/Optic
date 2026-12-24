@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { Hourglass } from '../../components/ui/Hourglass';
 import { Button, Card, Chips, PageHeader, Pill, Status, SubmitButton, Tabs, TextButton } from '../../components/ui/primitives';
 import { Check, Field, FieldGrid, FormModal, Input, Modal, Select, Table, Textarea, useToast } from '../../components/ui/forms';
 import {
@@ -151,7 +152,7 @@ function CompanyTab() {
             <Field label="Logo (PNG or JPG, under 5 MB). Saved as soon as you choose it." error={logoError}>
               <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!edit || logoBusy} onChange={(e) => void onLogo(e.target.files?.[0])} className="mt-1 block min-h-11 text-sm" />
             </Field>
-            {logoBusy && <p role="status" className="text-sm text-mute">Saving logo…</p>}
+            {logoBusy && <p role="status" className="flex items-center gap-2 text-sm text-mute"><Hourglass className="size-5 text-blue" /> Saving logo…</p>}
           </div>
         </FieldGrid>
         <div className="mt-4">

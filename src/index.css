@@ -66,6 +66,48 @@
   }
 }
 
+/* Hourglass: sand runs for most of the turn, then the glass flips. Full top and full bottom are
+   mirror images, so the loop has no jump. */
+.hourglass {
+  animation: hourglass-turn 2.4s ease-in-out infinite;
+}
+.hourglass-top,
+.hourglass-bottom {
+  transform-box: fill-box;
+  transform-origin: bottom;
+}
+.hourglass-top {
+  animation: hourglass-drain 2.4s linear infinite;
+}
+.hourglass-bottom {
+  animation: hourglass-fill 2.4s linear infinite;
+}
+.hourglass-stream {
+  animation: hourglass-stream 2.4s linear infinite;
+}
+@keyframes hourglass-turn {
+  0%, 80% { transform: rotate(0); }
+  100% { transform: rotate(180deg); }
+}
+@keyframes hourglass-drain {
+  0% { transform: scaleY(1); }
+  78%, 100% { transform: scaleY(0); }
+}
+@keyframes hourglass-fill {
+  0% { transform: scaleY(0); }
+  78%, 100% { transform: scaleY(1); }
+}
+@keyframes hourglass-stream {
+  0%, 76% { opacity: 1; }
+  78%, 100% { opacity: 0; }
+}
+/* People who ask their device for less motion: the glass stays upright, only the sand moves. */
+@media (prefers-reduced-motion: reduce) {
+  .hourglass {
+    animation: none;
+  }
+}
+
 /* Print: only the bill preview prints (reference: print rules). */
 @media print {
   body * {

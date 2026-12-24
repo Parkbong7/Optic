@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { createContext, useCallback, useContext, useState } from 'react';
 import { Button, Empty, SubmitButton } from './primitives';
+import { Hourglass } from './Hourglass';
 import { Icon } from './Icon';
 
 // ---------- Modal ----------
@@ -236,9 +237,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setMessage(m);
     setTick((t) => t + 1);
   }, []);
+  // "Sending…" and the like stay up with an hourglass until the result replaces them.
+  const waiting = message.endsWith('…');
   useEffect(() => {
     if (!message) return;
-    const t = window.setTimeout(() => setMessage(''), 3200);
+    const t = window.setTimeout(() => setMessage(''), waiting ? 60000 : 3200);
     return () => window.clearTimeout(t);
   }, [message, tick]);
   return (
@@ -250,7 +253,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         className="pointer-events-none fixed top-4 left-1/2 z-[60] max-w-[90vw] -translate-x-1/2"
       >
         {message && (
-          <p className="rounded-[10px] bg-navy px-4 py-3 font-semibold text-white shadow-lg">{message}</p>
+          <p className="flex items-center gap-2.5 rounded-[10px] bg-navy px-4 py-3 font-semibold text-white shadow-lg">
+            {waiting && <Hourglass />}
+            {message}
+          </p>
         )}
       </div>
     </ToastContext.Provider>

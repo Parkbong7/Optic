@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, type ComponentType, type ReactNode } from 'r
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { AppShell } from './components/layout/AppShell';
 import { ToastProvider, useToast } from './components/ui/forms';
+import { Loading } from './components/ui/Hourglass';
 import { Button } from './components/ui/primitives';
 import { useAccess } from './hooks/useAccess';
 import { currentUser, onDataError, sessionStatus, useDb } from './data/store';
@@ -72,10 +73,6 @@ function NotFound() {
       </Link>
     </div>
   );
-}
-
-function Loading() {
-  return <p className="py-16 text-center text-mute">Loading…</p>;
 }
 
 /** Shows server errors that arrive after an action already returned (live mode). */
