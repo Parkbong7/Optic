@@ -33,6 +33,8 @@ export interface User {
   name: string;
   role: string;
   pin: string;
+  /** Live mode: the sign-in email. Users without one still use name and PIN once. */
+  email?: string;
   active: boolean;
   /** Consecutive wrong PINs. Locks at 5 (PDF p.3). */
   failed: number;

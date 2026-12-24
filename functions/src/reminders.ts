@@ -5,7 +5,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { COL, REGION, TIME_ZONE, WHATSAPP_TOKEN, company, db, waSettings, type WaSettings } from './config.js';
+import { COL, REGION, TIME_ZONE, WATI_TOKEN, company, db, waSettings, type WaSettings } from './config.js';
 import { createAndSend, deliver, markSkipped, messagesCol, type MessageDoc } from './messages.js';
 import {
   OPEN_APPT_STATUSES,
@@ -138,7 +138,7 @@ export async function runReminders(by: string, now = new Date()): Promise<RunSum
  * in Settings. Claiming the day in a transaction stops two firings from both running.
  */
 export const dailyReminders = onSchedule(
-  { schedule: '*/15 * * * *', timeZone: TIME_ZONE, region: REGION, secrets: [WHATSAPP_TOKEN], timeoutSeconds: 540, retryCount: 0 },
+  { schedule: '*/15 * * * *', timeZone: TIME_ZONE, region: REGION, secrets: [WATI_TOKEN], timeoutSeconds: 540, retryCount: 0 },
   async () => {
     const ref = db.collection(COL.settings).doc('whatsapp');
     const { date, time } = istParts(new Date());

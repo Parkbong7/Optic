@@ -7,10 +7,16 @@ service firebase.storage {
     function me() {
       return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
     }
+    function unlocked() {
+      return 'sessions' in me()
+        && string(request.auth.token.auth_time) in me().sessions
+        && me().sessions[string(request.auth.token.auth_time)] > request.time;
+    }
     function can(module, lvl) {
       return request.auth != null
         && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
         && me().active == true
+        && unlocked()
         && firestore.get(/databases/(default)/documents/roles/$(me().role)).data.perms[module] >= lvl;
     }
 

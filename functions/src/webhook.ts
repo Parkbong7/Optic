@@ -1,112 +1,100 @@
-// Meta webhook (PDF p.3, steps 5 and 6): delivery status for every message we sent, and
-// customer replies. Every reply is kept for the chat view; a reply of STOP opts the customer out at once.
-// Register https://<region>-<project>.cloudfunctions.net/whatsappWebhook in the Meta app,
-// subscribed to the "messages" field.
+// WATI webhook: delivery status for every message we sent, and customer replies. Every reply is
+// kept for the chat view; a reply of STOP opts the customer out at once.
+// WATI does not sign its calls, so the URL registered in WATI carries a secret:
+// https://<region>-<project>.cloudfunctions.net/whatsappWebhook?key=<WATI_WEBHOOK_KEY>
 
 import { Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onRequest } from 'firebase-functions/v2/https';
-import { COL, REGION, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN, db } from './config.js';
+import { COL, REGION, WATI_WEBHOOK_KEY, db } from './config.js';
 import { audit, messagesCol, type MessageDoc } from './messages.js';
-import { META_STATUS, istParts, isStopReply, nextStatus, retryDate, validSignature, type MsgStatus } from './rules.js';
+import { WATI_STATUS, istParts, isStopReply, nextStatus, retryDate, validKey, type MsgStatus } from './rules.js';
 
-interface MetaStatus {
-  id: string;
-  status: string;
-  recipient_id?: string;
-  errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[];
-}
-interface MetaInbound {
-  from: string;
-  id: string;
-  type: string;
-  text?: { body?: string };
-  button?: { text?: string; payload?: string };
-  interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
-}
-interface MetaPayload {
-  object?: string;
-  entry?: { changes?: { field?: string; value?: { statuses?: MetaStatus[]; messages?: MetaInbound[] } }[] }[];
+interface WatiEvent {
+  eventType?: string;
+  id?: string;
+  localMessageId?: string;
+  whatsappMessageId?: string;
+  waId?: string;
+  type?: string;
+  text?: string;
+  owner?: boolean;
+  failedCode?: string | number;
+  failedDetail?: string;
+  buttonReply?: { text?: string };
+  interactiveButtonReply?: { title?: string };
+  listReply?: { title?: string };
 }
 
 export const whatsappWebhook = onRequest(
-  { region: REGION, secrets: [WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN], maxInstances: 5 },
+  { region: REGION, secrets: [WATI_WEBHOOK_KEY], maxInstances: 5 },
   async (req, res) => {
-    // Meta checks the URL once when the webhook is registered.
-    if (req.method === 'GET') {
-      const ok = req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === WHATSAPP_VERIFY_TOKEN.value();
-      if (ok) res.status(200).send(String(req.query['hub.challenge'] ?? ''));
-      else res.sendStatus(403);
-      return;
-    }
     if (req.method !== 'POST') {
       res.sendStatus(405);
       return;
     }
-    if (!validSignature(req.rawBody, req.get('x-hub-signature-256'), WHATSAPP_APP_SECRET.value())) {
-      logger.warn('Webhook call with a bad signature was refused');
+    if (!validKey(String(req.query['key'] ?? ''), WATI_WEBHOOK_KEY.value())) {
+      logger.warn('Webhook call with a bad key was refused');
       res.sendStatus(401);
       return;
     }
     try {
-      await handle(req.body as MetaPayload);
+      const e = (req.body ?? {}) as WatiEvent;
+      if (e.eventType === 'message' && !e.owner) await onInbound(e);
+      else await onStatus(e);
       res.sendStatus(200);
-    } catch (e) {
-      // A non-200 makes Meta send the same event again later, which the handlers tolerate.
-      logger.error('Webhook error', { error: String(e) });
+    } catch (err) {
+      // The handlers tolerate the same event arriving again.
+      logger.error('Webhook error', { error: String(err) });
       res.sendStatus(500);
     }
   },
 );
 
-async function handle(p: MetaPayload) {
-  if (p.object !== 'whatsapp_business_account') return;
-  for (const entry of p.entry ?? []) {
-    for (const change of entry.changes ?? []) {
-      if (change.field !== 'messages' || !change.value) continue;
-      for (const s of change.value.statuses ?? []) await onStatus(s);
-      for (const m of change.value.messages ?? []) await onInbound(m);
-    }
+/** The message this event is about: by our own ID, or else by WhatsApp's. */
+async function findMessage(e: WatiEvent) {
+  if (e.localMessageId && !e.localMessageId.includes('/')) {
+    const snap = await messagesCol().doc(e.localMessageId).get();
+    if (snap.exists) return snap.ref;
   }
+  if (!e.whatsappMessageId) return null;
+  const snap = await messagesCol().where('metaId', '==', e.whatsappMessageId).limit(1).get();
+  return snap.docs[0]?.ref ?? null;
 }
 
-async function onStatus(s: MetaStatus) {
-  const incoming = META_STATUS[s.status];
+async function onStatus(e: WatiEvent) {
+  const incoming = WATI_STATUS[e.eventType ?? ''];
   if (!incoming) return;
-  const snap = await messagesCol().where('metaId', '==', s.id).limit(1).get();
-  const doc = snap.docs[0];
-  if (!doc) return; // A message not sent by this system, e.g. from the WhatsApp Business app.
+  const ref = await findMessage(e);
+  if (!ref) return; // A message not sent by this system, e.g. from the WATI inbox.
   await db.runTransaction(async (tx) => {
-    const m = (await tx.get(doc.ref)).data() as MessageDoc;
+    const m = (await tx.get(ref)).data() as MessageDoc;
     const status = nextStatus(m.status, incoming);
-    if (status === m.status && incoming !== 'Failed') return;
     const patch: Record<string, unknown> = { status, updatedAt: Timestamp.now() };
+    if (e.whatsappMessageId) patch.metaId = e.whatsappMessageId;
     if (status === 'Failed') {
-      const e = s.errors?.[0];
-      const code = e?.code ?? null;
-      patch.error = [e?.title ?? e?.message ?? 'Failed', e?.error_data?.details].filter(Boolean).join(': ');
+      const code = Number(e.failedCode) || null;
+      patch.error = e.failedDetail || 'Failed';
       patch.errorCode = code;
       patch.nextRetry = retryDate(m.attempts, code, istParts(new Date()).date);
     }
-    tx.update(doc.ref, patch);
+    tx.update(ref, patch);
   });
 }
 
-/** The words of a reply; other kinds (photo, voice note, location) show as [image], [audio] and so on. */
-function inboundText(m: MetaInbound): string {
-  const t = m.text?.body ?? m.button?.text ?? m.button?.payload ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title;
-  return t ? t.slice(0, 2000) : `[${m.type || 'message'}]`;
-}
-
 /** Every reply is kept for the chat view; STOP also opts the customer out. */
-async function onInbound(m: MetaInbound) {
-  const text = inboundText(m);
+async function onInbound(e: WatiEvent) {
+  const from = String(e.waId ?? '');
+  const eventId = e.whatsappMessageId || e.id;
+  if (!from || !eventId) return;
+  const words = e.text || e.buttonReply?.text || e.interactiveButtonReply?.title || e.listReply?.title;
+  const text = words ? words.slice(0, 2000) : `[${e.type || 'message'}]`;
   const stop = isStopReply(text);
-  const custs = await db.collection(COL.customers).where('waPhone', '==', m.from).get();
+  const custs = await db.collection(COL.customers).where('waPhone', '==', from).get();
   const date = istParts(new Date()).date;
   for (const c of custs.docs) {
-    // The reply's own ID makes the log entry and the opt-out happen once even if Meta repeats the event.
-    const logRef = messagesCol().doc(`reply_${m.id}_${c.id}`);
+    // The reply's own ID makes the log entry and the opt-out happen once even if the event repeats.
+    const logRef = messagesCol().doc(`reply_${eventId.replace(/\//g, '_')}_${c.id}`);
     const fresh = await db.runTransaction(async (tx) => {
       if ((await tx.get(logRef)).exists) return false;
       const now = Timestamp.now();
@@ -117,10 +105,10 @@ async function onInbound(m: MetaInbound) {
         type: stop ? 'Replied STOP: opted out' : 'Customer reply',
         text,
         date,
-        to: m.from,
-        ref: m.id,
+        to: from,
+        ref: eventId,
         status: 'Received' as MsgStatus,
-        metaId: m.id,
+        metaId: eventId,
         attempts: 0,
         nextRetry: null,
         error: null,
@@ -133,5 +121,5 @@ async function onInbound(m: MetaInbound) {
     });
     if (fresh && stop) await audit('WhatsApp', 'Customer opted out by STOP reply', String(c.get('name') ?? c.id));
   }
-  if (!custs.size) logger.info('WhatsApp message from a number with no customer record', { from: m.from });
+  if (!custs.size) logger.info('WhatsApp message from a number with no customer record', { from });
 }

@@ -1,4 +1,4 @@
-// PIN rules (PDF p.3): 4 digits, five wrong PINs lock the name for 15 minutes.
+// PIN rules (PDF p.3): 4 or 6 digits, five wrong PINs lock the name for 15 minutes.
 // A 4-digit PIN has only 10,000 values, so a hash alone would not protect it if the database
 // leaked. The secret pepper (Secret Manager) means the hashes are useless without it.
 
@@ -7,19 +7,21 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 export const PIN_MAX_FAILS = 5;
 export const PIN_LOCK_MINUTES = 15;
 
-export const isPin = (v: unknown): v is string => typeof v === 'string' && /^\d{4}$/.test(v);
+export const isPin = (v: unknown): v is string => typeof v === 'string' && /^(\d{4}|\d{6})$/.test(v);
 
 export interface PinRecord {
   hash: string;
   salt: string;
   failed: number;
+  /** Number of digits, so the lock screen knows when the PIN is complete. Older records have none: 4. */
+  len?: number;
   /** Epoch ms until which the name is locked, or null. */
   lockedUntil: number | null;
 }
 
-export function hashPin(pin: string, pepper: string, salt = randomBytes(16).toString('hex')): Pick<PinRecord, 'hash' | 'salt'> {
+export function hashPin(pin: string, pepper: string, salt = randomBytes(16).toString('hex')): Pick<PinRecord, 'hash' | 'salt' | 'len'> {
   const hash = scryptSync(pin, salt + pepper, 32).toString('hex');
-  return { hash, salt };
+  return { hash, salt, len: pin.length };
 }
 
 export function pinMatches(pin: string, rec: Pick<PinRecord, 'hash' | 'salt'>, pepper: string): boolean {

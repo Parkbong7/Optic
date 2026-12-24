@@ -15,7 +15,8 @@ describe('PIN hashing', () => {
   });
   it('accepts exactly 4 digits', () => {
     expect(isPin('0007')).toBe(true);
-    for (const v of ['123', '12345', 'abcd', 1234, null]) expect(isPin(v)).toBe(false);
+    expect(isPin('000007')).toBe(true);
+    for (const v of ['123', '12345', '1234567', 'abcd', 1234, null]) expect(isPin(v)).toBe(false);
   });
 });
 

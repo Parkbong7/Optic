@@ -5,9 +5,11 @@
 | Function | Kind | What it does |
 | --- | --- | --- |
 | `setupShop` | Callable, no sign-in | Only while there are no users, and only with the `SETUP_CODE` secret: creates the 4 starting roles, the first admin, and approves the device it runs on. |
-| `loginOptions` | Callable, no sign-in | What the PIN screen shows. Registers an unknown device as waiting (shows a code like `3F9A-C210`); lists names only for an approved device. |
-| `pinLogin` | Callable, no sign-in | Checks device, lock and PIN; 5 wrong PINs lock the name for 15 minutes. Returns a Firebase custom token carrying the role. |
-| `saveUser` | Callable, Settings edit | Adds or edits a user; hashes the PIN with a secret pepper; keeps at least one active admin; signs a switched-off user out. |
+| `loginOptions` | Callable, no sign-in | Registers an unknown device as waiting; lists, for an approved device, only users who have no email yet. |
+| `pinLogin` | Callable, no sign-in | One time only, for users without an email: name and PIN, then `linkEmail`. |
+| `linkEmail`, `sessionInfo` | Callable | Adds the email and password; what the lock screen shows. |
+| `unlock`, `lockApp` | Callable | After the password, the PIN unlocks that sign-in on the server (12 hours at most). 5 wrong PINs lock for 15 minutes. Rules and functions refuse a locked sign-in. |
+| `saveUser` | Callable, Settings edit | Adds or edits a user with a unique email; keeps at least one active admin. Only an admin sets email, password and PIN. |
 | `removeDevice` | Callable, Settings edit | Clears a waiting or old device from the list. |
 
 PIN hashes and lock counters live in `pins`, which no browser can read. Database rules
@@ -18,6 +20,9 @@ Tests: `npm test` (unit), `npm run test:rules` (security rules on the emulators)
 `npm run test:flow` (setup → approve device → PIN sign-in → lockout → users, on the emulators).
 On this Windows machine the Firestore emulator sometimes keeps running after a test run; if the next
 run says "port 8080 taken", stop the leftover `java` process.
+
+**Switch on once per project:** Firebase console → Authentication → Sign-in method → **Email/Password**.
+Deploy `functions`, `firestore:rules`, `storage` and `hosting` together: the old app cannot read data under the new rules.
 
 ## Phases 2 to 4: records, bills, stock, expenses
 
@@ -40,7 +45,7 @@ The bill maths is the same as the app's; `src/billing.test.ts` checks the two ag
 | Function | Kind | What it does |
 | --- | --- | --- |
 | `dailyReminders` | Scheduled, every 15 min | Runs once a day at the send time in Settings (India time). Sends the checkup reminder, skips opted-out / already reminded / visit booked, retries yesterday's failures (3 retries at most). |
-| `whatsappWebhook` | HTTPS | Meta calls it with sent / delivered / read / failed, and with customer replies. `STOP` opts the customer out. |
+| `whatsappWebhook` | HTTPS | WATI calls it with sent / delivered / read / failed, and with customer replies. `STOP` opts the customer out. |
 | `onEyeExamCreated` | Firestore trigger | Sets the customer's `lastCheckup` and `nextCheckup`. |
 | `onCustomerWritten` | Firestore trigger | Keeps `waPhone` (e.g. `919000055501`) so a STOP reply finds the customer. |
 | `onLensOrderReady` | Firestore trigger | Sends the "glasses ready" message once when an order becomes Ready. |
@@ -49,9 +54,10 @@ The bill maths is the same as the app's; `src/billing.test.ts` checks the two ag
 Duplicate protection: a reminder's document ID is `reminder_{customer}_{lastCheckup}`, a pickup's is
 `pickup_{order}`; Firestore refuses a second create, so nothing is sent twice.
 
-## Templates to submit in Meta (WhatsApp Manager → Message templates)
+## Templates to create in WATI
 
-Language: English (note the code Meta shows, `en` or `en_US`, and enter it in Settings → WhatsApp).
+Create these in WATI with the same names. WATI variables have names; keep them in the order below.
+The `bill_copy` Document header needs a variable link, such as `{{pdf_url}}`.
 
 **`eye_checkup_reminder`**, category Utility (Meta may move it to Marketing):
 
@@ -76,9 +82,8 @@ Samples: `Priya`, `GST-0012`, `Rs. 2,400`, `Clear View Opticals`
 ```sh
 firebase functions:secrets:set PIN_PEPPER              # long random string; never change it after users exist
 firebase functions:secrets:set SETUP_CODE              # one-time code typed on the first-time setup screen
-firebase functions:secrets:set WHATSAPP_TOKEN          # permanent system-user token
-firebase functions:secrets:set WHATSAPP_APP_SECRET     # Meta app → Settings → Basic → App secret
-firebase functions:secrets:set WHATSAPP_VERIFY_TOKEN   # any long random string you choose
+firebase functions:secrets:set WATI_TOKEN              # WATI API token
+firebase functions:secrets:set WATI_WEBHOOK_KEY        # any long random string you choose
 ```
 
 For the emulators these come from `functions/.secret.local` (not committed).
@@ -97,9 +102,9 @@ functions' service account (`<project-number>-compute@developer.gserviceaccount.
 role **Service Account Token Creator** (Google Cloud → IAM → Grant access). Without it, setup and
 PIN sign-in fail with `iam.serviceAccounts.signBlob` permission denied.
 
-Then in the Meta app → WhatsApp → Configuration → Webhook:
-callback URL `https://asia-south1-<project-id>.cloudfunctions.net/whatsappWebhook`,
-verify token = the `WHATSAPP_VERIFY_TOKEN` value, and subscribe to the **messages** field.
+Then in WATI → Webhooks, add
+`https://asia-south1-<project-id>.cloudfunctions.net/whatsappWebhook?key=<WATI_WEBHOOK_KEY>`
+with the events: message received, template message sent and failed, delivered, read and replied.
 
 Backup (phase 6): create a bucket in the same region, e.g. `gs://shifa-live-backups`, give the
 project's default service account the roles **Cloud Datastore Import Export Admin** and
@@ -107,7 +112,7 @@ project's default service account the roles **Cloud Datastore Import Export Admi
 Test a restore once (`gcloud firestore import gs://.../<date>` into the test project).
 
 Optional: set `ENFORCE_APP_CHECK=true` in `functions/.env` once App Check is on in the app (Phase 1).
-`WHATSAPP_GRAPH_VERSION` (default `v23.0`) can be raised in `functions/.env` when Meta retires a version.
+`WATI_BASE_URL` in `functions/.env` is the WATI server of the account.
 
 ## Firestore fields the functions read
 
@@ -116,7 +121,7 @@ Optional: set `ENFORCE_APP_CHECK=true` in `functions/.env` once App Check is on 
 - `customers/{id}`: `name, phone, optIn` (written by the app); `lastCheckup, nextCheckup, waPhone` (written by triggers)
 - `eyeExams/{id}`: `cust, date` · `appointments/{id}`: `cust, date, status` · `lensOrders/{id}`: `cust, item, status`
 - `invoices/{id}`: `no, cust, total, cancelled, pdfPath?` (PDF at `bills/{invoiceId}.pdf` in Storage)
-- `roles/{role}`: `perms.whatsapp`, `perms.invoices`; the sign-in token carries the `role` claim.
+- `roles/{role}`: `perms.whatsapp`, `perms.invoices`. `users/{id}`: `email`, `sessions` (unlocked sign-ins).
 
 ## Test it end to end (Phase 5 "done" check)
 

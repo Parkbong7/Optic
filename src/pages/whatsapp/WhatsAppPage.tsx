@@ -1,5 +1,5 @@
 // WhatsApp (PDF p.3, p.6–7): six-month checkup reminder, message log, opt-out list, pickup and bill messages.
-// Demo only: nothing is sent. The real job runs on the server at 10:00 and calls the Meta Cloud API.
+// Demo only: nothing is sent. The real job runs on the server at 10:00 and calls WATI.
 
 import { useMemo, useState } from 'react';
 import { Button, Card, Pill, PageHeader, Status, Tabs, TextButton } from '../../components/ui/primitives';
@@ -40,7 +40,7 @@ export function WhatsAppPage() {
 
   return (
     <>
-      <PageHeader title="WhatsApp" sub="Checkup reminders go out by themselves through the Meta WhatsApp API" />
+      <PageHeader title="WhatsApp" sub="Checkup reminders go out by themselves through WATI" />
 
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
         <Card
@@ -70,7 +70,7 @@ export function WhatsAppPage() {
           </div>
           <p className="mt-3 text-[13px] text-mute">
             {isLive
-              ? 'Messages go out through the Meta WhatsApp API. Meta must approve the templates and the phone number ID must be set in Settings first.'
+              ? 'Messages go out through WATI. The templates must be approved in WATI first.'
               : 'Demo only. The buttons show what will happen, and no real message is sent. Meta must approve the template before live sending (PDF p.6).'}
           </p>
         </Card>

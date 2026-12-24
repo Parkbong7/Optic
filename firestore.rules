@@ -15,7 +15,12 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function userPath() { return /databases/$(db)/documents/users/$(request.auth.uid); }
     function me() { return get(userPath()).data; }
-    function active() { return signedIn() && exists(userPath()) && me().active == true; }
+    // The PIN was accepted for this sign-in (the unlock function records it) and has not been locked.
+    function unlocked() {
+      return string(request.auth.token.auth_time) in me().get('sessions', {})
+        && me().sessions[string(request.auth.token.auth_time)] > request.time;
+    }
+    function active() { return signedIn() && exists(userPath()) && me().active == true && unlocked(); }
     function level(module) {
       return get(/databases/$(db)/documents/roles/$(me().role)).data.perms.get(module, 0);
     }

@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   addMonths,
@@ -9,7 +8,7 @@ import {
   reminderSkip,
   retryDate,
   shouldRunToday,
-  validSignature,
+  validKey,
   waPhone,
   type ReminderCheck,
 } from './rules';
@@ -105,14 +104,11 @@ describe('STOP replies', () => {
   });
 });
 
-describe('webhook signature', () => {
-  const body = Buffer.from('{"object":"whatsapp_business_account"}');
-  const sig = 'sha256=' + createHmac('sha256', 'app-secret').update(body).digest('hex');
-  it('accepts Meta signed calls', () => expect(validSignature(body, sig, 'app-secret')).toBe(true));
-  it('refuses wrong or missing signatures', () => {
-    expect(validSignature(body, sig, 'other-secret')).toBe(false);
-    expect(validSignature(body, undefined, 'app-secret')).toBe(false);
-    expect(validSignature(body, 'sha256=zz', 'app-secret')).toBe(false);
+describe('webhook key', () => {
+  it('accepts only the exact key', () => {
+    expect(validKey('abc123', 'abc123')).toBe(true);
+    expect(validKey('abc124', 'abc123')).toBe(false);
+    expect(validKey('', '')).toBe(false);
   });
 });
 

@@ -5,7 +5,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { Icon } from '../ui/Icon';
 import { initials } from '../../lib/format';
 import { MODULES, hasAccess } from '../../lib/permissions';
-import { currentRole, currentUser, isLive, logout, useDb } from '../../data/store';
+import { currentRole, currentUser, isLive, lockApp, logout, useDb } from '../../data/store';
 import { dueList } from '../../lib/domain';
 import type { DbState } from '../../types';
 
@@ -59,8 +59,17 @@ function UserFooter({ s }: { s: DbState }) {
   const role = currentRole(s);
   const navigate = useNavigate();
   if (!user) return null;
+  const action = "grid size-11 shrink-0 place-items-center rounded-[9px] text-[#c9d6f2] hover:bg-navy2";
   return (
-    <div className="mt-auto flex items-center gap-2.5 px-2 pt-4 text-white">
+    <div className="mt-auto pt-4">
+      {isLive && (
+        <div className="mb-1 flex justify-end">
+          <button type="button" aria-label="Lock the app" title="Lock the app" onClick={lockApp} className={action}>
+            <Icon name="lock" />
+          </button>
+        </div>
+      )}
+    <div className="flex items-center gap-2.5 px-2 text-white">
       <div className="grid size-9 shrink-0 place-items-center rounded-full bg-blue2 text-sm font-bold text-blue">
         {initials(user.name)}
       </div>
@@ -80,6 +89,7 @@ function UserFooter({ s }: { s: DbState }) {
       >
         <Icon name="out" />
       </button>
+    </div>
     </div>
   );
 }

@@ -1,17 +1,16 @@
 // Functions the app calls from its buttons. Each one checks the caller's role first,
 // because the browser cannot be trusted to hide a button (PDF p.4).
 
-import { getStorage } from 'firebase-admin/storage';
+import { getDownloadURL, getStorage } from 'firebase-admin/storage';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { requireAccess } from './access.js';
-import { COL, REGION, WHATSAPP_TOKEN, company, db, waSettings } from './config.js';
+import { COL, REGION, WATI_TOKEN, company, db, waSettings } from './config.js';
 import { audit, createAndSend, deliver, messagesCol, type MessageDoc } from './messages.js';
-import { uploadPdf } from './meta.js';
 import { runReminders, remindCustomer } from './reminders.js';
 import { istParts, waPhone } from './rules.js';
-import { billFileName, billParams } from './templates.js';
+import { billParams } from './templates.js';
 
-const opts = { region: REGION, secrets: [WHATSAPP_TOKEN], enforceAppCheck: process.env.ENFORCE_APP_CHECK === 'true' };
+const opts = { region: REGION, secrets: [WATI_TOKEN], enforceAppCheck: process.env.ENFORCE_APP_CHECK === 'true' };
 
 const str = (v: unknown, name: string): string => {
   if (typeof v !== 'string' || !v || v.length > 200) throw new HttpsError('invalid-argument', `Missing ${name}.`);
@@ -55,8 +54,8 @@ export const retryMessage = onCall(opts, async (req) => {
 
 /**
  * "Send on WhatsApp" on a bill (PDF p.7, bill sharing). The app first saves the bill PDF to
- * Storage at bills/{invoiceId}.pdf; this function uploads it to Meta and sends the bill template
- * with the PDF attached. A bill can be sent again; each send is its own log entry.
+ * Storage at bills/{invoiceId}.pdf; this function sends the bill template with a download link
+ * to that PDF, which WATI attaches. A bill can be sent again; each send is its own log entry.
  */
 export const sendBill = onCall(opts, async (req) => {
   const { uid, name: who } = await requireAccess(req, 'invoices', 2);
@@ -71,16 +70,11 @@ export const sendBill = onCall(opts, async (req) => {
   if (!to) throw new HttpsError('failed-precondition', "The customer's phone number is not a valid mobile number.");
 
   const wa = await waSettings();
-  if (!wa.phoneId) throw new HttpsError('failed-precondition', 'The Meta phone number ID is not set in Settings, WhatsApp.');
   const file = getStorage().bucket().file(String(inv.pdfPath ?? `bills/${invoiceId}.pdf`));
   const [exists] = await file.exists();
   if (!exists) throw new HttpsError('failed-precondition', 'The bill PDF has not been saved yet.');
-  const [bytes] = await file.download();
+  const documentUrl = await getDownloadURL(file);
   const no = String(inv.no ?? invoiceId);
-  const filename = billFileName(no);
-  const mediaId = await uploadPdf(wa.phoneId, bytes, filename).catch((e: Error) => {
-    throw new HttpsError('unavailable', `WhatsApp did not accept the PDF: ${e.message}`);
-  });
 
   const result = await createAndSend(
     `bill_${invoiceId}_${Date.now()}`,
@@ -91,7 +85,7 @@ export const sendBill = onCall(opts, async (req) => {
       to,
       template: wa.billTemplate,
       params: billParams(String(c.name ?? ''), no, Number(inv.total ?? 0), await company()),
-      header: { type: 'document', mediaId, filename },
+      documentUrl,
       ref: invoiceId,
       by: uid,
     },

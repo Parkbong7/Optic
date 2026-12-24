@@ -12,12 +12,10 @@ export const db = getFirestore();
 export const REGION = 'asia-south1';
 export const TIME_ZONE = 'Asia/Kolkata';
 
-/** Permanent access token of the Meta system user. Lives in Secret Manager, never in Firestore (PDF p.4). */
-export const WHATSAPP_TOKEN = defineSecret('WHATSAPP_TOKEN');
-/** Meta app secret, used to check that webhook calls really come from Meta. */
-export const WHATSAPP_APP_SECRET = defineSecret('WHATSAPP_APP_SECRET');
-/** Any random string; typed again in the Meta app dashboard when the webhook is registered. */
-export const WHATSAPP_VERIFY_TOKEN = defineSecret('WHATSAPP_VERIFY_TOKEN');
+/** WATI API token. Lives in Secret Manager, never in Firestore (PDF p.4). */
+export const WATI_TOKEN = defineSecret('WATI_TOKEN');
+/** Any long random string; part of the webhook URL registered in WATI. */
+export const WATI_WEBHOOK_KEY = defineSecret('WATI_WEBHOOK_KEY');
 
 /** Mixed into every PIN hash, so leaked hashes cannot be tried offline (see pin.ts). */
 export const PIN_PEPPER = defineSecret('PIN_PEPPER');
@@ -27,7 +25,8 @@ export const SETUP_CODE = defineSecret('SETUP_CODE');
 /** Every record carries a branch ID so more shops can be added later (PDF p.1). */
 export const BRANCH = 'main';
 
-export const GRAPH_VERSION = defineString('WHATSAPP_GRAPH_VERSION', { default: 'v23.0' });
+/** The WATI server of this account, without /api/ext/v3. */
+export const WATI_BASE_URL = defineString('WATI_BASE_URL', { default: 'https://live-mt-server.wati.io' });
 
 export const COL = {
   settings: 'settings',

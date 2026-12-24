@@ -1,14 +1,16 @@
-// Sign-in and users (PDF p.3, "Sign-in and roles"):
+// Sign-in and users:
 // 1. An admin approves each shop computer or phone once.
-// 2. Staff pick their name and enter a 4-digit PIN. Five wrong PINs lock the name for 15 minutes.
-// 3. The server checks the PIN and signs the user in with a Firebase custom token carrying the role.
+// 2. Staff sign in with email and password (Firebase Authentication keeps the password hash).
+// 3. A personal PIN, set by an admin, then unlocks the app. The unlock is recorded on the server for that sign-in,
+//    and the database rules refuse everything until it is there. Five wrong PINs lock for 15 minutes.
 // PIN hashes live in `pins`, which the browser can never read (see firestore.rules).
+// Users made before email sign-in use name and PIN once, only to add their email and password.
 
 import { getAuth } from 'firebase-admin/auth';
-import { Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
-import { requireAccess } from './access.js';
+import { requireAccess, requireSignedIn } from './access.js';
 import { BRANCH, COL, PIN_PEPPER, REGION, SETUP_CODE, db } from './config.js';
 import { audit } from './messages.js';
 import { ADMIN_ROLE, DEFAULT_ROLES, attempt, deviceCode, hashPin, isDeviceId, isPin, pinMatches, type PinRecord } from './pin.js';
@@ -26,6 +28,74 @@ const text = (v: unknown, name: string, max = 60): string => {
 const users = () => db.collection(COL.users);
 const devices = () => db.collection(COL.devices);
 const pins = () => db.collection(COL.pins);
+
+/** An unlocked app stays unlocked this long at most. */
+const SESSION_HOURS = 12;
+const emailOf = (v: unknown): string => {
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) || s.length > 120) throw new HttpsError('invalid-argument', 'Enter a valid email address.');
+  return s;
+};
+
+const passwordOf = (v: unknown): string => {
+  if (typeof v !== 'string' || v.length < 8 || v.length > 100) throw new HttpsError('invalid-argument', 'The password needs at least 8 characters.');
+  return v;
+};
+
+const newPin = (v: unknown): string => {
+  if (!isPin(v)) throw new HttpsError('invalid-argument', 'The PIN must be 4 or 6 digits.');
+  return v;
+};
+
+/** Creates or updates the Firebase Authentication account that has the same ID as the user. */
+async function setAccount(uid: string, account: { email: string; password?: string }) {
+  const auth = getAuth();
+  try {
+    const exists = await auth.getUser(uid).then(() => true, (e: { code?: string }) => {
+      if (e.code === 'auth/user-not-found') return false;
+      throw e;
+    });
+    if (exists) await auth.updateUser(uid, account);
+    else await auth.createUser({ uid, ...account });
+  } catch (e) {
+    if ((e as { code?: string }).code === 'auth/email-already-exists') throw new HttpsError('already-exists', 'Another user has this email.');
+    throw e;
+  }
+}
+
+/** Adds an unknown device to the waiting list. */
+async function device(deviceId: string, deviceName: unknown) {
+  const ref = devices().doc(deviceId);
+  const dev = await ref.get();
+  if (!dev.exists) {
+    const waiting = await devices().where('approved', '==', false).count().get();
+    if (waiting.data().count >= MAX_PENDING_DEVICES) {
+      throw new HttpsError('resource-exhausted', 'Too many devices are waiting. Ask an admin to clear the list in Settings.');
+    }
+    const name = typeof deviceName === 'string' ? deviceName.slice(0, 60) : 'New device';
+    await ref.create({ name, approved: false, code: deviceCode(deviceId), requestedAt: Timestamp.now(), branchId: BRANCH });
+  }
+  return { approved: dev.get('approved') === true, name: String(dev.get('name') ?? deviceId) };
+}
+
+const approvedDevice = async (deviceId: unknown) => {
+  if (!isDeviceId(deviceId)) throw new HttpsError('invalid-argument', 'This browser has no device ID. Reload the page.');
+  const dev = await devices().doc(deviceId).get();
+  return dev.get('approved') === true ? { ref: dev.ref, name: String(dev.get('name') ?? deviceId) } : null;
+};
+
+/** Checks a PIN and counts the attempt. */
+async function checkPin(uid: string, pin: string) {
+  const ref = pins().doc(uid);
+  return db.runTransaction(async (tx) => {
+    const rec = (await tx.get(ref)).data() as PinRecord | undefined;
+    if (!rec) return { ok: false as const, reason: 'wrong' as const, attemptsLeft: 0 };
+    const a = attempt(rec, () => pinMatches(pin, rec, PIN_PEPPER.value()), Date.now());
+    if (a.next) tx.update(ref, a.next);
+    if (a.ok) return { ok: true as const };
+    return a.reason === 'locked' ? { ok: false as const, reason: 'locked' as const, minutes: a.minutes } : { ok: false as const, reason: 'wrong' as const, attemptsLeft: a.attemptsLeft };
+  });
+}
 
 /** No more than this many devices may wait for approval, so the list cannot be flooded. */
 const MAX_PENDING_DEVICES = 20;
@@ -46,17 +116,7 @@ export const loginOptions = onCall(opts, async (req): Promise<LoginOptions> => {
 
   const company = (await db.collection(COL.settings).doc('company').get()).data() ?? {};
   const shop = String(company.name ?? '');
-  const ref = devices().doc(deviceId);
-  const dev = await ref.get();
-  if (!dev.exists) {
-    const waiting = await devices().where('approved', '==', false).count().get();
-    if (waiting.data().count >= MAX_PENDING_DEVICES) {
-      throw new HttpsError('resource-exhausted', 'Too many devices are waiting. Ask an admin to clear the list in Settings.');
-    }
-    const name = typeof req.data?.deviceName === 'string' ? req.data.deviceName.slice(0, 60) : 'New device';
-    await ref.create({ name, approved: false, code: deviceCode(deviceId), requestedAt: Timestamp.now(), branchId: BRANCH });
-  }
-  if (!dev.get('approved')) return { status: 'pending', code: deviceCode(deviceId), shop };
+  if (!(await device(deviceId, req.data?.deviceName)).approved) return { status: 'pending', code: deviceCode(deviceId), shop };
 
   const [us, roles, locks] = await Promise.all([
     users().where('active', '==', true).get(),
@@ -70,6 +130,7 @@ export const loginOptions = onCall(opts, async (req): Promise<LoginOptions> => {
     shop,
     logo: String(company.logo ?? ''),
     users: us.docs
+      .filter((u) => !u.get('email'))
       .map((u) => ({ id: u.id, name: String(u.get('name')), role: roleName.get(String(u.get('role'))) ?? '', locked: locked.has(u.id) }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   };
@@ -89,17 +150,10 @@ export const pinLogin = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): 
   const dev = await devices().doc(deviceId).get();
   if (!dev.get('approved')) return { ok: false, reason: 'device' };
   const user = (await users().doc(userId).get()).data();
-  if (!user?.active) return { ok: false, reason: 'wrong', attemptsLeft: 0 };
+  // Once a user has an email, name and PIN alone no longer sign them in.
+  if (!user?.active || user.email) return { ok: false, reason: 'wrong', attemptsLeft: 0 };
 
-  const pinRef = pins().doc(userId);
-  const result = await db.runTransaction(async (tx) => {
-    const rec = (await tx.get(pinRef)).data() as PinRecord | undefined;
-    if (!rec) return { ok: false as const, reason: 'wrong' as const, attemptsLeft: 0 };
-    const a = attempt(rec, () => pinMatches(pin, rec, PIN_PEPPER.value()), Date.now());
-    if (a.next) tx.update(pinRef, a.next);
-    if (a.ok) return { ok: true as const };
-    return a.reason === 'locked' ? { ok: false as const, reason: 'locked' as const, minutes: a.minutes } : { ok: false as const, reason: 'wrong' as const, attemptsLeft: a.attemptsLeft };
-  });
+  const result = await checkPin(userId, pin);
 
   const name = String(user.name ?? userId);
   const where = String(dev.get('name') ?? deviceId);
@@ -113,12 +167,94 @@ export const pinLogin = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): 
   return { ok: true, token };
 });
 
+export interface SessionInfo {
+  shop: string;
+  logo: string;
+  name: string;
+  email: string;
+  needsEmail: boolean;
+  hasPin: boolean;
+  pinLength: number;
+  device: 'approved' | 'pending';
+  code: string;
+}
+
+/** What the lock screen shows for the signed-in user. */
+export const sessionInfo = onCall(opts, async (req): Promise<SessionInfo> => {
+  const s = await requireSignedIn(req);
+  const deviceId = req.data?.deviceId;
+  if (!isDeviceId(deviceId)) throw new HttpsError('invalid-argument', 'This browser has no device ID. Reload the page.');
+  const [dev, pin, company] = await Promise.all([device(deviceId, req.data?.deviceName), pins().doc(s.uid).get(), db.collection(COL.settings).doc('company').get()]);
+  return {
+    shop: String(company.get('name') ?? ''),
+    logo: String(company.get('logo') ?? ''),
+    name: String(s.user.name ?? ''),
+    email: String(s.user.email ?? ''),
+    needsEmail: !s.user.email,
+    hasPin: pin.exists,
+    pinLength: Number(pin.get('len') ?? 4),
+    device: dev.approved ? 'approved' : 'pending',
+    code: deviceCode(deviceId),
+  };
+});
+
+export type UnlockResult =
+  | { ok: true; until: number }
+  | { ok: false; reason: 'wrong'; attemptsLeft: number }
+  | { ok: false; reason: 'locked'; minutes: number }
+  | { ok: false; reason: 'device' };
+
+/** Unlocks this sign-in, and only this user's: the PIN is checked against the caller's own record. */
+export const unlock = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): Promise<UnlockResult> => {
+  const s = await requireSignedIn(req);
+  if (!s.user.email) throw new HttpsError('failed-precondition', 'Add your email and password first.');
+  const dev = await approvedDevice(req.data?.deviceId);
+  if (!dev) return { ok: false, reason: 'device' };
+  const pin = newPin(req.data?.pin);
+  const name = String(s.user.name ?? s.uid);
+  const result = await checkPin(s.uid, pin);
+  if (!result.ok) {
+    if (result.reason === 'locked') await audit(name, 'Name locked after wrong PINs', dev.name);
+    return result;
+  }
+
+  const until = Date.now() + SESSION_HOURS * 3600_000;
+  const ref = users().doc(s.uid);
+  await db.runTransaction(async (tx) => {
+    const old = ((await tx.get(ref)).get('sessions') ?? {}) as Record<string, Timestamp>;
+    const live = Object.fromEntries(Object.entries(old).filter(([, t]) => t.toMillis() > Date.now()));
+    tx.update(ref, { sessions: { ...live, [String(s.authTime)]: Timestamp.fromMillis(until) } });
+  });
+  await dev.ref.update({ lastUsedAt: Timestamp.now(), lastUser: name });
+  await audit(name, 'Signed in', dev.name);
+  return { ok: true, until };
+});
+
+/** Locks this sign-in. The user stays signed in; the PIN opens it again. */
+export const lockApp = onCall(opts, async (req) => {
+  const s = await requireSignedIn(req);
+  await users().doc(s.uid).update({ [`sessions.${s.authTime}`]: FieldValue.delete() });
+  return { ok: true };
+});
+
+/** A user from before email sign-in adds an email and password, right after name and PIN. */
+export const linkEmail = onCall(opts, async (req) => {
+  const s = await requireSignedIn(req);
+  if (s.user.email || s.provider !== 'custom') throw new HttpsError('failed-precondition', 'This user already has an email. Ask an admin to change it.');
+  const email = emailOf(req.data?.email);
+  const password = passwordOf(req.data?.password);
+  await setAccount(s.uid, { email, password });
+  await users().doc(s.uid).update({ email });
+  await audit(String(s.user.name ?? s.uid), 'Email sign-in set up', email);
+  return { ok: true };
+});
+
 /**
  * First-time setup, allowed only while there are no users. Needs the SETUP_CODE secret, so a
  * stranger who finds the address first cannot claim the shop. Creates the starting roles, the
  * admin, and approves the device it is run on.
  */
-export const setupShop = onCall({ ...opts, secrets: [PIN_PEPPER, SETUP_CODE] }, async (req): Promise<{ token: string }> => {
+export const setupShop = onCall({ ...opts, secrets: [PIN_PEPPER, SETUP_CODE] }, async (req): Promise<{ ok: true }> => {
   const d = req.data ?? {};
   if (typeof d.setupCode !== 'string' || d.setupCode !== SETUP_CODE.value()) {
     throw new HttpsError('permission-denied', 'The setup code is wrong.');
@@ -126,25 +262,35 @@ export const setupShop = onCall({ ...opts, secrets: [PIN_PEPPER, SETUP_CODE] }, 
   if (!isDeviceId(d.deviceId)) throw new HttpsError('invalid-argument', 'This browser has no device ID. Reload the page.');
   const shop = text(d.shopName, 'the shop name', 80);
   const adminName = text(d.adminName, 'your name');
-  if (!isPin(d.pin)) throw new HttpsError('invalid-argument', 'The PIN must be exactly 4 digits.');
+  const email = emailOf(d.email);
+  const password = passwordOf(d.password);
+  const pin = newPin(d.pin);
   const deviceName = typeof d.deviceName === 'string' && d.deviceName.trim() ? d.deviceName.trim().slice(0, 60) : 'First device';
+  const taken = () => new HttpsError('already-exists', 'This shop is already set up. Sign in instead.');
+  if (!(await users().limit(1).get()).empty) throw taken();
 
   const adminRef = users().doc();
-  await db.runTransaction(async (tx) => {
-    if (!(await tx.get(users().limit(1))).empty) throw new HttpsError('already-exists', 'This shop is already set up. Sign in instead.');
-    const now = Timestamp.now();
-    for (const r of DEFAULT_ROLES) tx.set(db.collection(COL.roles).doc(r.id), { name: r.name, perms: r.perms, branchId: BRANCH });
-    tx.set(adminRef, { name: adminName, role: ADMIN_ROLE, active: true, branchId: BRANCH, createdAt: now });
-    tx.set(pins().doc(adminRef.id), { ...hashPin(d.pin, PIN_PEPPER.value()), failed: 0, lockedUntil: null });
-    tx.set(devices().doc(d.deviceId), { name: deviceName, approved: true, code: deviceCode(d.deviceId), requestedAt: now, approvedBy: adminName, branchId: BRANCH });
-    tx.set(db.collection(COL.settings).doc('company'), { name: shop, branchId: BRANCH }, { merge: true });
-  });
+  await setAccount(adminRef.id, { email, password });
+  try {
+    await db.runTransaction(async (tx) => {
+      if (!(await tx.get(users().limit(1))).empty) throw taken();
+      const now = Timestamp.now();
+      for (const r of DEFAULT_ROLES) tx.set(db.collection(COL.roles).doc(r.id), { name: r.name, perms: r.perms, branchId: BRANCH });
+      tx.set(adminRef, { name: adminName, email, role: ADMIN_ROLE, active: true, branchId: BRANCH, createdAt: now });
+      tx.set(pins().doc(adminRef.id), { ...hashPin(pin, PIN_PEPPER.value()), failed: 0, lockedUntil: null });
+      tx.set(devices().doc(d.deviceId), { name: deviceName, approved: true, code: deviceCode(d.deviceId), requestedAt: now, approvedBy: adminName, branchId: BRANCH });
+      tx.set(db.collection(COL.settings).doc('company'), { name: shop, branchId: BRANCH }, { merge: true });
+    });
+  } catch (e) {
+    await getAuth().deleteUser(adminRef.id).catch(() => undefined);
+    throw e;
+  }
   await audit(adminName, 'Shop set up', shop);
   logger.info('Shop set up', { shop });
-  return { token: await getAuth().createCustomToken(adminRef.id, { role: ADMIN_ROLE, branchId: BRANCH }) };
+  return { ok: true };
 });
 
-/** Add or edit a user (Settings, Users). PINs are hashed here and never stored in readable form. */
+/** Add or edit a user (Settings, Users). Only an admin sets PINs; they are hashed here. */
 export const saveUser = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): Promise<{ id: string }> => {
   const caller = await requireAccess(req, 'setup', 2);
   const d = req.data ?? {};
@@ -152,26 +298,38 @@ export const saveUser = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): 
   const name = text(d.name, 'a name');
   const role = text(d.role, 'a role', 100);
   const active = d.active !== false;
-  const pin = typeof d.pin === 'string' && d.pin ? d.pin : null;
-  if (pin !== null && !isPin(pin)) throw new HttpsError('invalid-argument', 'The PIN must be exactly 4 digits.');
-  if (!id && pin === null) throw new HttpsError('invalid-argument', 'The PIN must be exactly 4 digits.');
+  const email = emailOf(d.email);
+  const password = d.password ? passwordOf(d.password) : null;
+  const pin = d.pin ? newPin(d.pin) : null;
 
   const ref = id ? users().doc(id) : users().doc();
-  await db.runTransaction(async (tx) => {
-    const [all, roleDoc, existing] = await Promise.all([tx.get(users()), tx.get(db.collection(COL.roles).doc(role)), id ? tx.get(ref) : null]);
+  const check = async (tx: FirebaseFirestore.Transaction) => {
+    const [all, roleDoc, existing, oldPin] = await Promise.all([tx.get(users()), tx.get(db.collection(COL.roles).doc(role)), tx.get(ref), tx.get(pins().doc(ref.id))]);
     if (!roleDoc.exists) throw new HttpsError('invalid-argument', 'This role does not exist.');
-    if (id && !existing?.exists) throw new HttpsError('not-found', 'User not found.');
+    if (id && !existing.exists) throw new HttpsError('not-found', 'User not found.');
     const others = all.docs.filter((u) => u.id !== ref.id);
-    if (others.some((u) => String(u.get('name')).toLowerCase() === name.toLowerCase())) {
-      throw new HttpsError('already-exists', 'Another user has this name.');
-    }
+    if (others.some((u) => String(u.get('name')).toLowerCase() === name.toLowerCase())) throw new HttpsError('already-exists', 'Another user has this name.');
+    if (others.some((u) => u.get('email') === email)) throw new HttpsError('already-exists', 'Another user has this email.');
     const admins = others.filter((u) => u.get('active') && u.get('role') === ADMIN_ROLE).length + (active && role === ADMIN_ROLE ? 1 : 0);
     if (admins === 0) throw new HttpsError('failed-precondition', 'Keep at least one active Admin.');
-    tx.set(ref, { name, role, active, branchId: BRANCH, updatedAt: Timestamp.now(), ...(id ? {} : { createdAt: Timestamp.now() }) }, { merge: true });
+    if (!oldPin.exists && !pin) throw new HttpsError('invalid-argument', 'Enter a PIN for this user.');
+    return String(existing.get('email') ?? '');
+  };
+
+  const oldEmail = await db.runTransaction(check);
+  if (!oldEmail && !password) throw new HttpsError('invalid-argument', 'Enter a password for this user.');
+  const signInChanged = email !== oldEmail || password !== null;
+  if (signInChanged) await setAccount(ref.id, { email, ...(password ? { password } : {}) });
+  await db.runTransaction(async (tx) => {
+    await check(tx);
+    const now = Timestamp.now();
+    // A new email, password or PIN, or switching off, also ends every unlocked session.
+    const end = id && (signInChanged || pin || !active) ? { sessions: FieldValue.delete() } : {};
+    tx.set(ref, { name, email, role, active, branchId: BRANCH, updatedAt: now, ...(id ? {} : { createdAt: now }), ...end }, { merge: true });
+    // A new PIN also clears a lock from wrong attempts.
     if (pin) tx.set(pins().doc(ref.id), { ...hashPin(pin, PIN_PEPPER.value()), failed: 0, lockedUntil: null });
   });
-  // A user switched off is signed out everywhere within the hour; the rules block them at once.
-  if (!active) await getAuth().revokeRefreshTokens(ref.id).catch(() => undefined);
+  if (id && (signInChanged || !active)) await getAuth().revokeRefreshTokens(ref.id).catch(() => undefined);
   await audit(caller.name, id ? 'User edited' : 'User added', name);
   return { id: ref.id };
 });

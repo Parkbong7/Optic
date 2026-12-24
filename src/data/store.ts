@@ -170,11 +170,14 @@ const nid = (draft: DbState, prefix: string) =>
 // ---------- live mode plumbing ----------
 
 type LiveModule = typeof import('./live');
+type AuthStage = import('./live').AuthStage;
+type SessionInfo = import('./live').SessionInfo;
+type PinResult = import('./live').PinResult;
 /** The Firebase module, loaded only in live mode. */
 const liveModule: Promise<LiveModule> | null = LIVE ? import('./live') : null;
 
-/** Session in live mode: who Firebase says is signed in, and whether their data has arrived. */
-let liveSession: { uid: string | null; ready: boolean; checked: boolean } = { uid: null, ready: false, checked: false };
+/** Session in live mode: who Firebase says is signed in, and whether the app is locked or loading. */
+let liveSession: { uid: string | null; stage: AuthStage; info: SessionInfo | null; message: string } = { uid: null, stage: 'checking', info: null, message: '' };
 
 const errorListeners = new Set<(message: string) => void>();
 /** Server errors that happen after an action returned (a refused write, a lost connection). */
@@ -226,8 +229,8 @@ if (liveModule) {
       m.start(
         {
           apply: applyRemote,
-          session: (uid, ready) => {
-            liveSession = { uid, ready, checked: true };
+          session: (uid, stage, info, message) => {
+            liveSession = { uid, stage, info, message };
             applyRemote({});
           },
           error: (msg) => errorListeners.forEach((fn) => fn(msg)),
@@ -240,12 +243,17 @@ if (liveModule) {
 
 /**
  * Live mode: 'starting' until Firebase has said whether someone is signed in (a page reload),
- * 'loading' while a signed-in user's data arrives. The demo is always 'ready'.
+ * 'loading' while an unlocked user's data arrives. The demo is always 'ready'.
  */
 export function sessionStatus(): 'starting' | 'loading' | 'ready' {
   if (!LIVE) return 'ready';
-  if (!liveSession.checked) return 'starting';
-  return liveSession.uid && !liveSession.ready ? 'loading' : 'ready';
+  if (liveSession.stage === 'checking') return 'starting';
+  return liveSession.stage === 'loading' ? 'loading' : 'ready';
+}
+
+/** The lock screen's data while someone is signed in but locked (live mode). */
+export function lockedSession() {
+  return LIVE && liveSession.stage === 'locked' ? liveSession : null;
 }
 
 export const isLive = LIVE;
@@ -253,7 +261,7 @@ export const isLive = LIVE;
 // ---------- session and access ----------
 
 export function session(): string | null {
-  if (LIVE) return liveSession.ready ? liveSession.uid : null;
+  if (LIVE) return liveSession.stage === 'ready' ? liveSession.uid : null;
   try {
     return sessionStorage.getItem(SESSION_KEY);
   } catch {
@@ -725,8 +733,15 @@ export async function saveLensOrder(input: LensOrderInput): Promise<string | nul
   if (!lab) return 'Enter the lab.';
   if (!input.due || input.due < today()) return 'The delivery date cannot be in the past.';
   const rec = { cust: input.cust, item, lab, due: input.due, status: 'Ordered' as OrderStatus, date: today(), inv: '' };
-  // Live (Firebase) mode does not create lens orders yet.
-  if (LIVE) return 'Creating a lens order is not available on the live server yet.';
+  if (LIVE) {
+    const m = (await liveModule)!;
+    try {
+      await m.createLensOrder({ cust: input.cust, item, lab, due: input.due });
+      return null;
+    } catch (e) {
+      return m.errorText(e);
+    }
+  }
   commit(
     (d) => {
       d.orders.push({ id: nid(d, 'o'), no: nextOrderNo(d.orders), ...rec });
@@ -1080,6 +1095,9 @@ export interface UserInput {
   role: string;
   active: boolean;
   pin: string;
+  /** Live mode only. */
+  email?: string;
+  password?: string;
 }
 
 /** Adds or edits a user. In live mode the server hashes the PIN and re-checks every rule. */
@@ -1101,6 +1119,14 @@ function checkUser(input: UserInput, id?: string): string | null {
   const activeAdmins = state.users.filter((x) => x.id !== id && x.active && x.role === ROLE_IDS.admin).length + (input.active && input.role === ROLE_IDS.admin ? 1 : 0);
   if (activeAdmins === 0) return 'Keep at least one active Admin.';
   if (state.users.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) return 'Another user has this name.';
+  if (LIVE) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email?.trim() ?? '')) return 'Enter a valid email address.';
+    const hasEmail = !!state.users.find((x) => x.id === id)?.email;
+    if ((!hasEmail || input.password) && (input.password?.length ?? 0) < 8) return 'The password needs at least 8 characters.';
+    if (!id && !input.pin) return 'Enter a PIN.';
+    if (input.pin && !/^(\d{4}|\d{6})$/.test(input.pin)) return 'The PIN must be 4 or 6 digits.';
+    return null;
+  }
   if (!id && !/^\d{4}$/.test(input.pin)) return 'The PIN must be exactly 4 digits.';
   if (id && input.pin && !/^\d{4}$/.test(input.pin)) return 'The PIN must be exactly 4 digits.';
   return null;
@@ -1164,7 +1190,7 @@ export function setRolePerm(roleId: string, module: ModuleKey, level: Level): vo
 }
 
 /** First-time setup of a new shop (live mode only). */
-export async function setupShop(input: { setupCode: string; shopName: string; adminName: string; pin: string }): Promise<string | null> {
+export async function setupShop(input: { setupCode: string; shopName: string; adminName: string; email: string; password: string; pin: string }): Promise<string | null> {
   if (!liveModule) return 'Setup is only needed when the app runs on Firebase.';
   const m = await liveModule;
   try {
@@ -1182,6 +1208,21 @@ export async function loginOptions() {
   return (await liveModule).loginOptions();
 }
 
+// ---------- email sign-in and lock screen (live mode) ----------
+
+/** Runs a sign-in step; returns its error in plain words, or null. */
+const step = (fn: (m: LiveModule) => Promise<unknown>) => callLive(fn);
+export const emailLogin = (email: string, password: string) => step((m) => m.emailLogin(email, password));
+export const forgotPassword = (email: string) => step((m) => m.forgotPassword(email));
+export const linkEmail = (email: string, password: string) => step((m) => m.linkEmail(email, password));
+export const retrySession = () => step((m) => m.retrySession());
+export const lockApp = () => toLive((m) => m.lock());
+
+/** Checks the signed-in user's PIN. */
+export async function unlock(pin: string): Promise<PinResult> {
+  const m = await (liveModule as Promise<LiveModule>);
+  return m.unlock(pin).catch((e) => Promise.reject(new Error(m.errorText(e))));
+}
 /** Removes a waiting or old device from the list (live mode only). */
 export async function removeDevice(id: string): Promise<string | null> {
   if (!liveModule) return null;

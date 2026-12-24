@@ -4,7 +4,7 @@
 // Run with `npm run test:flow`.
 
 import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth, signInWithCustomToken } from 'firebase/auth';
+import { connectAuthEmulator, getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { addDoc, collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -34,8 +34,9 @@ beforeAll(async () => {
   connectAuthEmulator(getAuth(app), 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(fs(), '127.0.0.1', 8080);
   connectFunctionsEmulator(getFunctions(app, 'asia-south1'), '127.0.0.1', 5001);
-  const { token } = await fn<{ token: string }>('setupShop')({ setupCode: 'emulator-setup', deviceId: device, shopName: 'Clear View', adminName: 'Meera', pin: '2468' });
-  await signInWithCustomToken(getAuth(app), token);
+  await fn('setupShop')({ setupCode: 'emulator-setup', deviceId: device, shopName: 'Clear View', adminName: 'Meera', email: 'meera@example.com', password: 'meera-pass-1', pin: '2468' });
+  await signInWithEmailAndPassword(getAuth(app), 'meera@example.com', 'meera-pass-1');
+  await fn('unlock')({ deviceId: device, pin: '2468' });
   await setDoc(doc(fs(), 'settings/company'), { name: 'Clear View', gstPrefix: 'INV', billPrefix: 'BIL' }, { merge: true });
   await setDoc(doc(fs(), 'settings/whatsapp'), { months: 6 }, { merge: true });
   await setDoc(doc(fs(), 'suppliers/s1'), { name: 'Vision Lab', items: 'Lenses', phone: '' });

@@ -6,13 +6,16 @@
 import { initializeApp } from 'firebase/app';
 import { ReCaptchaEnterpriseProvider, initializeAppCheck } from 'firebase/app-check';
 import {
-  browserSessionPersistence,
+  browserLocalPersistence,
   connectAuthEmulator,
   getAuth,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   setPersistence,
   signInWithCustomToken,
+  signInWithEmailAndPassword,
   signOut,
+  type User as AuthUser,
 } from 'firebase/auth';
 import {
   addDoc,
@@ -63,8 +66,8 @@ if (USE_EMULATORS) {
   connectStorageEmulator(storage, '127.0.0.1', 9199);
   connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 }
-// Like the demo: closing the browser tab signs the user out (shared shop computers).
-const persistence = setPersistence(auth, browserSessionPersistence);
+// The sign-in is kept until the user signs out. Opening the app always starts at the PIN screen.
+const persistence = setPersistence(auth, browserLocalPersistence);
 
 // ---------- device identity ----------
 
@@ -97,9 +100,20 @@ export type LoginOptions =
 
 const call = <I, O>(name: string) => httpsCallable<I, O>(functions, name);
 
+const AUTH_ERRORS: Record<string, string> = {
+  'auth/invalid-credential': 'Wrong email or password.',
+  'auth/invalid-email': 'Enter a valid email address.',
+  'auth/user-disabled': 'This account is switched off. Ask an admin.',
+  'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
+  'auth/network-request-failed': 'No connection to the server. Check the internet and try again.',
+  'auth/operation-not-allowed': 'Email sign-in is not switched on yet (Firebase console, Authentication, Sign-in method).',
+};
+
 /** Plain words for a failed call: the function's own message, or a network hint. */
 export function errorText(e: unknown): string {
   const err = e as { code?: string; message?: string };
+  const signIn = AUTH_ERRORS[err?.code ?? ''];
+  if (signIn) return signIn;
   if (err?.code === 'functions/unavailable' || err?.code === 'unavailable') return 'No connection to the server. Check the internet and try again.';
   if (err?.code === 'permission-denied' || err?.code === 'firestore/permission-denied') return 'Your role cannot do this.';
   // A function that is missing (not deployed) or blocked reaches the browser as a bare "internal".
@@ -117,45 +131,160 @@ export async function loginOptions(): Promise<LoginOptions> {
   }
 }
 
-/** Checks the PIN on the server, then signs in and waits until the user's data has arrived. */
+// ---------- sign-in, lock and unlock ----------
+
+/** 'locked': signed in, but the PIN is needed before any data can be read. */
+export type AuthStage = 'out' | 'checking' | 'locked' | 'loading' | 'ready';
+
+export interface SessionInfo {
+  shop: string;
+  logo: string;
+  name: string;
+  email: string;
+  needsEmail: boolean;
+  hasPin: boolean;
+  pinLength: number;
+  device: 'approved' | 'pending';
+  code: string;
+}
+
+export type PinResult =
+  | { ok: true }
+  | { ok: false; reason: 'wrong'; attemptsLeft: number }
+  | { ok: false; reason: 'locked'; minutes: number }
+  | { ok: false; reason: 'device' };
+
+let hooks: Hooks | null = null;
+let startData: () => void = () => undefined;
+let stopData: () => void = () => undefined;
+let stage: AuthStage = 'checking';
+let info: SessionInfo | null = null;
+/** True during first-time setup, so the screen does not change half way through. */
+let holding = false;
+let expiry = 0;
+
+function show(next: AuthStage, message = '') {
+  stage = next;
+  if (!holding) hooks?.session(auth.currentUser?.uid ?? null, next, info, message);
+}
+
+const lockOnServer = () => call('lockApp')({}).catch(() => undefined);
+
+/** Fetches what the lock screen shows. A switched-off user is signed out. */
+async function locked(): Promise<void> {
+  try {
+    info = (await call<unknown, SessionInfo>('sessionInfo')({ deviceId: deviceId(), deviceName: deviceName() })).data;
+    show('locked');
+  } catch (e) {
+    const code = (e as { code?: string }).code;
+    if (code === 'functions/unauthenticated') {
+      hooks?.error(errorText(e));
+      await signOut(auth);
+      return;
+    }
+    info = null;
+    show('locked', errorText(e));
+  }
+}
+
+let checking: { uid: string; done: Promise<void> } | null = null;
+/** A new or restored sign-in always starts locked, on the server too. Runs once per sign-in. */
+function check(user: AuthUser): Promise<void> {
+  if (checking?.uid !== user.uid) {
+    info = null;
+    show('checking');
+    checking = { uid: user.uid, done: lockOnServer().then(locked) };
+  }
+  return checking.done;
+}
+
+export const retrySession = () => locked();
+
+/** Locks the app without signing out. */
+export async function lock(): Promise<void> {
+  if (stage !== 'ready' && stage !== 'loading') return;
+  show('checking');
+  stopData();
+  await lockOnServer();
+  await locked();
+}
+
+export async function logout(): Promise<void> {
+  await lockOnServer();
+  await signOut(auth);
+}
+
+export async function emailLogin(email: string, password: string): Promise<void> {
+  await persistence;
+  const r = await signInWithEmailAndPassword(auth, email.trim(), password);
+  await check(r.user);
+}
+
+export async function forgotPassword(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim());
+}
+
+/** Checks the PIN on the server, then loads the data. */
+export async function unlock(pin: string): Promise<PinResult> {
+  const r = (await call<unknown, PinResult & { until?: number }>('unlock')({ deviceId: deviceId(), pin })).data;
+  if (!r.ok) return r;
+  window.clearTimeout(expiry);
+  expiry = window.setTimeout(() => void lock(), (r.until ?? 0) - Date.now());
+  show('loading');
+  startData();
+  await whenReady();
+  return { ok: true };
+}
+
+/** One time only, for users made before email sign-in: name and PIN, then add an email. */
 export async function pinLogin(userId: string, pin: string): Promise<LoginResult> {
   const r = (await call<unknown, LoginResult | { ok: true; token: string }>('pinLogin')({ deviceId: deviceId(), userId, pin })).data;
   if (!r.ok) return r;
   await persistence;
-  await signInWithCustomToken(auth, (r as { token: string }).token);
-  await whenReady();
+  const c = await signInWithCustomToken(auth, (r as { token: string }).token);
+  await check(c.user);
   return { ok: true };
+}
+
+export async function linkEmail(email: string, password: string): Promise<void> {
+  await call('linkEmail')({ email, password });
+  await signOut(auth);
+  await emailLogin(email, password);
 }
 
 export interface SetupInput {
   setupCode: string;
   shopName: string;
   adminName: string;
+  email: string;
+  password: string;
   pin: string;
 }
 
 /**
  * First-time setup: the server creates roles, the admin and approves this device; then this
- * browser, now signed in as admin, writes the starting settings and masters.
+ * browser, signed in and unlocked as admin, writes the starting settings and masters.
  */
 export async function setupShop(input: SetupInput, defaults: Pick<DbState, 'company' | 'wa' | 'masters'>): Promise<void> {
-  const r = await call<unknown, { token: string }>('setupShop')({ ...input, deviceId: deviceId(), deviceName: deviceName() });
-  await persistence;
-  await signInWithCustomToken(auth, r.data.token);
-  await whenReady();
-  const b = writeBatch(db);
-  b.set(doc(db, 'settings/company'), { ...defaults.company, name: input.shopName.trim(), logo: '' }, { merge: true });
-  b.set(doc(db, 'settings/whatsapp'), { ...defaults.wa, on: false, phoneId: '' }, { merge: true });
-  b.set(doc(db, 'masters/lists'), defaults.masters);
-  await b.commit();
+  await call('setupShop')({ ...input, deviceId: deviceId(), deviceName: deviceName() });
+  holding = true;
+  try {
+    await emailLogin(input.email, input.password);
+    await unlock(input.pin);
+    const b = writeBatch(db);
+    b.set(doc(db, 'settings/company'), { ...defaults.company, name: input.shopName.trim(), logo: '' }, { merge: true });
+    b.set(doc(db, 'settings/whatsapp'), { ...defaults.wa, on: false, phoneId: '' }, { merge: true });
+    b.set(doc(db, 'masters/lists'), defaults.masters);
+    await b.commit();
+  } finally {
+    holding = false;
+    show(stage);
+  }
 }
 
-export async function logout(): Promise<void> {
-  await signOut(auth);
-}
-
-export async function saveUser(input: { name: string; role: string; active: boolean; pin: string }, id?: string): Promise<void> {
-  await call('saveUser')({ ...input, id: id ?? null, pin: input.pin || null });
+export async function saveUser(input: { name: string; role: string; active: boolean; email?: string; password?: string; pin?: string }, id?: string): Promise<void> {
+  const { name, role, active, email, password, pin } = input;
+  await call('saveUser')({ name, role, active, email, password: password || null, pin: pin || null, id: id ?? null });
 }
 
 export async function removeDevice(id: string): Promise<void> {
@@ -241,6 +370,7 @@ export async function createInvoice(cart: Cart, gst: boolean): Promise<{ id: str
 }
 export const collectPayment = (invoiceId: string, amt: number, mode: string) => call('collectPayment')({ invoiceId, amt, mode });
 export const cancelInvoice = (invoiceId: string, reason: string) => call('cancelInvoice')({ invoiceId, reason });
+export const createLensOrder = (input: { cust: string; item: string; lab: string; due: string }) => call('createLensOrder')({ requestId: requestId(), ...input });
 export const stockMove = (input: { productId: string; type: 'Opening' | 'Purchase' | 'Damage' | 'Count'; qty: number; cost: number; sup?: string; ref?: string }) =>
   call('stockMove')({ requestId: requestId(), ...input });
 
@@ -267,8 +397,8 @@ export const rebuildTotals = (from: string, to: string) => call('rebuildTotals')
 export interface Hooks {
   /** Replaces parts of the app state with what the server holds. */
   apply(patch: Partial<DbState>): void;
-  /** The signed-in user's ID, or null when signed out; `ready` once their users and roles have arrived. */
-  session(uid: string | null, ready: boolean): void;
+  /** Who is signed in and how far they are; `message` explains a lock screen that could not load. */
+  session(uid: string | null, stage: AuthStage, info: SessionInfo | null, message: string): void;
   error(message: string): void;
 }
 
@@ -284,32 +414,46 @@ const perms = (p: Record<string, number> | undefined) =>
 const WA_KEYS = ['on', 'months', 'time', 'phoneId', 'template', 'pickupTemplate', 'billTemplate', 'lang', 'text', 'ready'] as const;
 
 export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'masters'>): void {
+  hooks = h;
   let subs: Unsubscribe[] = [];
-  onAuthStateChanged(auth, (user) => {
+  stopData = () => {
     subs.forEach((u) => u());
     subs = [];
     isReady = false;
+    window.clearTimeout(expiry);
+    h.apply({ users: [], roles: [], devices: [], audit: [], ...EMPTY_RECORDS });
+  };
+  onAuthStateChanged(auth, (user) => {
+    stopData();
     if (!user) {
-      h.apply({ users: [], roles: [], devices: [], audit: [], ...EMPTY_RECORDS });
-      h.session(null, false);
+      checking = null;
+      info = null;
+      show('out');
       return;
     }
-    h.session(user.uid, false);
+    void check(user);
+  });
+  startData = () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    subs.forEach((u) => u());
+    subs = [];
+    isReady = false;
+    let authTime = '';
+    void user.getIdTokenResult().then((t) => (authTime = String(t.claims.auth_time)));
     const loaded = new Set<string>();
     const arrived = (what: string) => {
       loaded.add(what);
       if (!isReady && loaded.has('users') && loaded.has('roles')) {
         isReady = true;
-        h.session(user.uid, true);
+        show('ready');
         readyWaiters.forEach((f) => f());
         readyWaiters = [];
       }
     };
-    // Users and roles decide everything else; losing them (user switched off) signs out.
-    const core = (e: Error) => {
-      h.error(errorText(e));
-      void signOut(auth);
-    };
+    // Users and roles decide everything else. Losing them means the app was locked (perhaps in
+    // another tab) or the user was switched off; lock() finds out which.
+    const core = () => void lock();
     // Devices and the audit log are admin-only; a refusal for other roles is expected.
     const quiet = () => undefined;
 
@@ -322,11 +466,15 @@ export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'mast
             name: String(d.get('name') ?? ''),
             role: String(d.get('role') ?? ''),
             active: d.get('active') === true,
+            email: String(d.get('email') ?? ''),
             pin: '',
             failed: 0,
             lockedUntil: null,
           }));
           h.apply({ users: users.sort((a, b) => a.name.localeCompare(b.name)) });
+          // Locked from another tab: this sign-in is no longer in the unlocked list.
+          const own = s.docs.find((d) => d.id === user.uid);
+          if (!s.metadata.fromCache && authTime && own && !own.get('sessions')?.[authTime]) return void lock();
           arrived('users');
         },
         core,
@@ -391,7 +539,7 @@ export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'mast
         ),
       ),
     );
-  });
+  };
 }
 
 const EMPTY_RECORDS: Partial<DbState> = {

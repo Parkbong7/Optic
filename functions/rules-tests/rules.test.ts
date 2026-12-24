@@ -57,12 +57,19 @@ beforeEach(async () => {
     await setDoc(doc(db, 'settings/company'), { name: 'Demo Opticals' });
     await setDoc(doc(db, 'settings/whatsapp'), { on: false, months: 6, lastRunDate: '2027-01-01' });
     await setDoc(doc(db, 'masters/lists'), { brands: ['Ray-Ban'] });
+    const until = new Date(Date.now() + 3600_000);
+    for (const id of ['admin', 'staff', 'viewer', 'accountant', 'gone']) {
+      await setDoc(doc(db, `users/${id}`), { sessions: { [AUTH_TIME]: until } }, { merge: true });
+    }
     await setDoc(doc(db, 'messages/m1'), { cust: 'c1', status: 'Sent' });
     await setDoc(doc(db, 'auditLog/a1'), { user: 'Owner', action: 'Signed in', record: '', at: new Date() });
   });
 });
 
-const as = (uid: string) => env.authenticatedContext(uid).firestore();
+// Every test sign-in happened at AUTH_TIME; beforeEach unlocks that session for each user.
+const AUTH_TIME = 1000;
+const signedIn = (uid: string, authTime = AUTH_TIME) => env.authenticatedContext(uid, { auth_time: authTime });
+const as = (uid: string) => signedIn(uid).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
 
 describe('signed out', () => {
@@ -70,6 +77,22 @@ describe('signed out', () => {
     await assertFails(getDoc(doc(anon(), 'settings/company')));
     await assertFails(getDocs(collection(anon(), 'users')));
     await assertFails(getDoc(doc(anon(), 'roles/r1')));
+  });
+});
+
+describe('locked app', () => {
+  it('a signed-in user whose PIN was not accepted reads and writes nothing', async () => {
+    const other = signedIn('admin', 2000);
+    await assertFails(getDoc(doc(other.firestore(), 'settings/company')));
+    await assertFails(getDocs(collection(other.firestore(), 'customers')));
+    await assertFails(uploadBytes(ref(other.storage(), 'branding/logo'), new Uint8Array([1]), { contentType: 'image/png' }));
+  });
+  it('an unlock that has expired no longer counts', async () => {
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), 'users/admin'), { sessions: { [AUTH_TIME]: new Date(Date.now() - 1000) } }));
+    await assertFails(getDoc(doc(as('admin'), 'settings/company')));
+  });
+  it('nobody can unlock themselves from the browser', async () => {
+    await assertFails(updateDoc(doc(signedIn('admin', 2000).firestore(), 'users/admin'), { sessions: { 2000: new Date(Date.now() + 3600_000) } }));
   });
 });
 
@@ -232,11 +255,11 @@ describe('expenses and totals (phase 4)', () => {
 describe('logo upload', () => {
   const png = new Uint8Array([137, 80, 78, 71]);
   it('admin can upload a small image', async () => {
-    const st = env.authenticatedContext('admin').storage();
+    const st = signedIn('admin').storage();
     await assertSucceeds(uploadBytes(ref(st, 'branding/logo'), png, { contentType: 'image/png' }));
   });
   it('staff cannot, and nobody can upload a non-image', async () => {
-    await assertFails(uploadBytes(ref(env.authenticatedContext('staff').storage(), 'branding/logo'), png, { contentType: 'image/png' }));
-    await assertFails(uploadBytes(ref(env.authenticatedContext('admin').storage(), 'branding/logo'), png, { contentType: 'text/html' }));
+    await assertFails(uploadBytes(ref(signedIn('staff').storage(), 'branding/logo'), png, { contentType: 'image/png' }));
+    await assertFails(uploadBytes(ref(signedIn('admin').storage(), 'branding/logo'), png, { contentType: 'text/html' }));
   });
 });

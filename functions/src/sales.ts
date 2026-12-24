@@ -218,3 +218,31 @@ function invoiceRef(v: unknown): DocumentReference {
   if (typeof v !== 'string' || !v || v.length > 60) throw new HttpsError('invalid-argument', 'Bill not found.');
   return db.collection(COL.invoices).doc(v);
 }
+
+const text = (v: unknown, missing: string): string => {
+  if (typeof v !== 'string' || !v.trim() || v.length > 200) throw new HttpsError('invalid-argument', missing);
+  return v.trim();
+};
+
+/** A lens order made by hand, not from a bill. It starts in "Ordered". */
+export const createLensOrder = onCall(opts, async (req): Promise<{ id: string }> => {
+  const caller = await requireAccess(req, 'orders', 2);
+  const d = (req.data ?? {}) as Record<string, unknown>;
+  const id = requestId(d.requestId);
+  const cust = text(d.cust, 'Choose a customer.');
+  const item = text(d.item, 'Enter the lens details.');
+  const lab = text(d.lab, 'Enter the lab.');
+  const due = text(d.due, 'Enter the delivery date.');
+  const date = istParts(new Date()).date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due) || due < date) throw new HttpsError('invalid-argument', 'The delivery date cannot be in the past.');
+  if (cust.includes('/') || !(await db.collection(COL.customers).doc(cust).get()).exists) throw new HttpsError('not-found', 'Customer not found.');
+
+  const ref = db.collection(COL.lensOrders).doc(id);
+  const created = await db.runTransaction(async (tx) => {
+    if ((await tx.get(ref)).exists) return false;
+    tx.create(ref, { cust, item, lab, due, status: 'Ordered', date, inv: '', createdAt: Timestamp.now(), branchId: BRANCH });
+    return true;
+  });
+  if (created) await audit(caller.name, 'Lens order created', item);
+  return { id };
+});

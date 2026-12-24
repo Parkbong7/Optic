@@ -237,9 +237,7 @@ function WhatsAppTab() {
         <FieldGrid>
           <Field label="Send reminder after (months)" error={errors.months?.message}><Input type="number" min={1} max={24} disabled={!edit} {...register('months')} /></Field>
           <Field label="Send time (India time)" error={errors.time?.message}><Input type="time" disabled={!edit} {...register('time')} /></Field>
-          <Field label="Phone number ID from Meta" hint="Added when the shop goes live (PDF p.1)."><Input placeholder="Added when we go live" disabled={!edit} {...register('phoneId')} /></Field>
           <Field label="Reminder template name" error={errors.template?.message}><Input disabled={!edit} {...register('template')} /></Field>
-          <Field label="Template language code" hint="As shown in Meta, such as en or en_US." error={errors.lang?.message}><Input disabled={!edit} {...register('lang')} /></Field>
           <Field label="Glasses ready template name" error={errors.pickupTemplate?.message}><Input disabled={!edit} {...register('pickupTemplate')} /></Field>
           <Field label="Bill copy template name" error={errors.billTemplate?.message}><Input disabled={!edit} {...register('billTemplate')} /></Field>
           <Field label="Reminder message text" error={errors.text?.message} className="sm:col-span-2"><Textarea className="min-h-[120px]" disabled={!edit} {...register('text')} /></Field>
@@ -414,13 +412,18 @@ function ListAddModal({ listKey, onClose }: { listKey: ListKey | null; onClose: 
 
 // ---------- Users ----------
 
+// Live: email and password (the store and server check them). Demo: the 4-digit PIN.
 const userSchema = (isNew: boolean) =>
   z.object({
     name: z.string().trim().min(1, 'Enter a name.'),
     role: z.string().min(1, 'Choose a role.'),
-    pin: isNew
-      ? z.string().regex(/^\d{4}$/, 'The PIN must be exactly 4 digits.')
-      : z.string().refine((v) => v === '' || /^\d{4}$/.test(v), 'The PIN must be exactly 4 digits.'),
+    pin: isLive
+      ? z.string()
+      : isNew
+        ? z.string().regex(/^\d{4}$/, 'The PIN must be exactly 4 digits.')
+        : z.string().refine((v) => v === '' || /^\d{4}$/.test(v), 'The PIN must be exactly 4 digits.'),
+    email: z.string(),
+    password: z.string(),
     active: z.boolean(),
   });
 
@@ -434,7 +437,11 @@ function UsersTab() {
       title="Users"
       action={edit && <Button small variant="primary" icon="plus" onClick={() => setModal({ open: true })}>Add user</Button>}
     >
-      <p className="mb-2 text-mute">Staff sign in with their name and a 4-digit PIN. No email or password is needed.</p>
+      <p className="mb-2 text-mute">
+        {isLive
+          ? 'Staff sign in once with email and password, then unlock with their PIN. Only an admin sets these.'
+          : 'Staff sign in with their name and a 4-digit PIN. No email or password is needed.'}
+      </p>
       <Table
         heads={['Name', 'Role', 'Status', '']}
         rows={s.users.map((u) => [
@@ -449,7 +456,7 @@ function UsersTab() {
   );
 }
 
-type UserValues = { name: string; role: string; pin: string; active: boolean };
+type UserValues = { name: string; role: string; pin: string; email: string; password: string; active: boolean };
 
 function UserFormModal({ open, userId, onClose }: { open: boolean; userId?: string; onClose: () => void }) {
   const s = useDb();
@@ -457,7 +464,7 @@ function UserFormModal({ open, userId, onClose }: { open: boolean; userId?: stri
   const [serverError, setServerError] = useState<string | null>(null);
   const u = s.users.find((x) => x.id === userId);
   const schema = userSchema(!u);
-  const defaults: UserValues = { name: u?.name ?? '', role: u?.role ?? ROLE_IDS.billing, pin: '', active: u ? u.active : true };
+  const defaults: UserValues = { name: u?.name ?? '', role: u?.role ?? ROLE_IDS.billing, pin: '', email: u?.email ?? '', password: '', active: u ? u.active : true };
   const { register, handleSubmit, reset, formState: { errors } } = useForm<UserValues>({ resolver: zodResolver(schema), defaultValues: defaults });
   useEffect(() => {
     if (open) {
@@ -490,9 +497,21 @@ function UserFormModal({ open, userId, onClose }: { open: boolean; userId?: stri
             ))}
           </Select>
         </Field>
-        <Field label={u ? 'New PIN (leave empty to keep)' : '4-digit PIN'} error={errors.pin?.message}>
-          <Input type="password" inputMode="numeric" maxLength={4} autoComplete="new-password" {...register('pin')} />
-        </Field>
+        {isLive ? (
+          <>
+            <Field label="Email"><Input type="email" autoComplete="off" {...register('email')} /></Field>
+            <Field label={u?.email ? 'New password (leave empty to keep)' : 'Password (at least 8 characters)'}>
+              <Input type="password" autoComplete="new-password" {...register('password')} />
+            </Field>
+            <Field label={u ? 'New PIN (leave empty to keep)' : 'PIN (4 or 6 digits)'}>
+              <Input type="password" inputMode="numeric" maxLength={6} autoComplete="new-password" {...register('pin')} />
+            </Field>
+          </>
+        ) : (
+          <Field label={u ? 'New PIN (leave empty to keep)' : '4-digit PIN'} error={errors.pin?.message}>
+            <Input type="password" inputMode="numeric" maxLength={4} autoComplete="new-password" {...register('pin')} />
+          </Field>
+        )}
         <div className="flex items-end">
           <Check label="Can sign in" {...register('active')} />
         </div>
