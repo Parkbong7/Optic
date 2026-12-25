@@ -27,11 +27,12 @@ function AxisDial({ eye }: { eye: Eye }) {
 
 export function EyeCard({ name, eye }: { name: string; eye: Eye }) {
   return (
-    <div className="grid grid-cols-[minmax(0,96px)_minmax(0,1fr)] items-center gap-4 rounded-2xl bg-navy p-4 text-white sm:grid-cols-[minmax(0,132px)_minmax(0,1fr)]">
-      <AxisDial eye={eye} />
+    <div className="relative grid items-center gap-4 rounded-2xl bg-navy p-4 text-white max-sm:p-3.5 sm:grid-cols-[minmax(0,132px)_minmax(0,1fr)]">
+      {/* Phones show both eyes side by side, with a small dial in the corner. */}
+      <div className="max-sm:absolute max-sm:top-3.5 max-sm:right-3.5 max-sm:w-11"><AxisDial eye={eye} /></div>
       <div className="min-w-0">
         <h3 className="font-semibold text-[#b9c9ec]">{name}</h3>
-        <p className="num text-[32px] leading-tight font-bold">{pw(eye.sph)}</p>
+        <p className="num text-[32px] leading-tight font-bold max-sm:mt-1 max-sm:text-[28px]">{pw(eye.sph)}</p>
         <dl className="num mt-2 grid grid-cols-2 gap-x-4 gap-y-0.5 sm:grid-cols-4">
           <dt className="text-[13px] text-[#b9c9ec]">CYL</dt>
           <dd className="font-semibold whitespace-nowrap">{eye.cyl ? pw(eye.cyl) : '-'}</dd>

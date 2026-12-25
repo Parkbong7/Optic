@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { PageHeader, Button, Status } from '../../components/ui/primitives';
+import { PageHeader, Button, Chips, Status } from '../../components/ui/primitives';
 import { Field, FieldGrid, FormModal, Input, Select, useToast } from '../../components/ui/forms';
 import { CustomerLink } from '../../components/CustomerLink';
 import { ORDER_FLOW, advanceOrder, orderNo, saveCustomer, saveLensOrder, useDb } from '../../data/store';
@@ -20,6 +20,9 @@ export function LensOrdersPage() {
   const toast = useToast();
   const now = today();
   const [adding, setAdding] = useState(false);
+  const count = (st: string) => s.orders.filter((o) => o.status === st).length;
+  // Phones show one stage at a time, starting with the first that has work in it.
+  const [stage, setStage] = useState<(typeof ORDER_FLOW)[number]>(() => ORDER_FLOW.find((st) => count(st) > 0) ?? 'Ordered');
 
   return (
     <>
@@ -32,19 +35,20 @@ export function LensOrdersPage() {
           </Button>
         }
       />
+      <Chips className="mb-3.5 sm:hidden" value={stage} options={ORDER_FLOW} names={(st) => `${st} ${count(st)}`} onChange={setStage} label="Order stage" />
       <div className="grid gap-3 pb-2 sm:auto-cols-[minmax(200px,1fr)] sm:grid-flow-col sm:overflow-x-auto md:auto-cols-auto md:grid-flow-row md:grid-cols-5">
         {ORDER_FLOW.map((st, k) => {
           const items = s.orders.filter((o) => o.status === st);
           return (
-            <section key={st} aria-label={`${st}, ${items.length} pairs`} className="rounded-2xl bg-col p-2.5">
-              <h2 className="flex items-center justify-between px-1.5 pt-1 pb-2.5 text-[15px]">
+            <section key={st} aria-label={`${st}, ${items.length} pairs`} className={`rounded-2xl bg-col p-2.5 max-sm:bg-transparent max-sm:p-0 ${st === stage ? '' : 'max-sm:hidden'}`}>
+              <h2 className="flex items-center justify-between px-1.5 pt-1 pb-2.5 text-[15px] max-sm:hidden">
                 <Status label={st} />
                 <span className="text-mute">{items.length}</span>
               </h2>
               {items.map((o) => {
                 const late = st !== 'Delivered' && o.due < now;
                 return (
-                  <article key={o.id} className="mb-2 rounded-[10px] border border-line bg-white p-3">
+                  <article key={o.id} className="mb-2 rounded-[10px] border border-line bg-white p-3 max-sm:mb-2.5 max-sm:rounded-2xl max-sm:p-4">
                     <p className="num mb-0.5 text-xs font-semibold text-mute">{orderNo(o)}</p>
                     <CustomerLink id={o.cust} />
                     <p className="mt-0.5">{o.item}</p>
@@ -59,7 +63,7 @@ export function LensOrdersPage() {
                     {k < 4 && (
                       <Button
                         small
-                        className="w-full"
+                        className="w-full max-sm:min-h-11"
                         disabled={!can('orders', 2)}
                         onClick={() => {
                           const next = advanceOrder(o.id);
@@ -75,7 +79,7 @@ export function LensOrdersPage() {
                   </article>
                 );
               })}
-              {!items.length && <p className="px-1.5 py-1 text-[13px] text-mute">None</p>}
+              {!items.length && <p className="px-1.5 py-1 text-[13px] text-mute max-sm:rounded-2xl max-sm:border max-sm:border-line max-sm:bg-white max-sm:py-10 max-sm:text-center max-sm:text-sm">No orders<span className="sm:hidden"> at this stage</span></p>}
             </section>
           );
         })}

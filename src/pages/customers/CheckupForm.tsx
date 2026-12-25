@@ -141,7 +141,7 @@ export function CheckupFormModal({ open, onClose, customerId }: { open: boolean;
         {(['R', 'L'] as const).map((k) => (
           <fieldset key={k} className="rounded-xl border border-line p-3">
             <legend className="px-1 font-bold">{k === 'R' ? 'Right eye' : 'Left eye'}</legend>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+            <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5">
               <Field label="SPH" error={errors[k]?.sph?.message}>
                 <Input type="number" step="0.25" min={-25} max={25} {...register(`${k}.sph`)} aria-invalid={!!errors[k]?.sph} />
               </Field>
@@ -182,7 +182,7 @@ export function CheckupFormModal({ open, onClose, customerId }: { open: boolean;
         <legend className="font-bold">Eye conditions found today</legend>
         <div className="mt-2 grid gap-2">
           {conds.fields.map((f, i) => (
-            <div key={f.id} className="grid grid-cols-[2fr_1fr_1fr] gap-2">
+            <div key={f.id} className="grid gap-2 max-sm:grid-cols-2 max-sm:border-b max-sm:border-line2 max-sm:pb-3 max-sm:[&>:first-child]:col-span-2 sm:grid-cols-[2fr_1fr_1fr]">
               <Select aria-label="Condition" {...register(`conds.${i}.name`)} aria-invalid={!!errors.conds?.[i]?.name}>
                 <option value="">No condition</option>
                 {s.masters.conditions.map((c) => (

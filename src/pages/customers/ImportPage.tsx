@@ -36,8 +36,8 @@ export function ImportPage() {
 
   return (
     <>
-      <Link to="/customers" className="mb-2 inline-block font-semibold text-blue hover:underline">Back to customers</Link>
-      <PageHeader title="Import customers" sub="Bring in existing customers from a spreadsheet saved as CSV." />
+      <Link to="/customers" className="mb-2 inline-block font-semibold text-blue hover:underline max-md:hidden">Back to customers</Link>
+      <PageHeader ownTitle title="Import customers" sub="Bring in existing customers from a spreadsheet saved as CSV." />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
         <Card title="1. Choose the file">
@@ -74,7 +74,7 @@ export function ImportPage() {
           {rows.length ? (
             <>
               <Table
-                heads={['Row', 'Name', 'Phone', 'Birth year', 'Result']}
+                heads={[{ label: 'Row', phone: 'field' }, { label: 'Name', phone: 'title' }, { label: 'Phone', phone: 'sub' }, 'Birth year', { label: 'Result', phone: 'tag' }]}
                 rows={rows.map((r) => [
                   r.line,
                   r.name || '-',

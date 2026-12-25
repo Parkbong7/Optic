@@ -8,7 +8,7 @@ import { CustomerFormModal } from './CustomerForm';
 import { useAccess } from '../../hooks/useAccess';
 import { balance } from '../../lib/billing';
 import { checkupStatus, latestExam, trackConditions } from '../../lib/domain';
-import { fmtDate, inr } from '../../lib/format';
+import { fmtDate, initials, inr } from '../../lib/format';
 import { powerText } from '../../components/eye/EyeCard';
 import { STAGE_LEVEL } from '../../lib/domain';
 import { sumBy } from '../../lib/util';
@@ -45,7 +45,7 @@ export function CustomersPage() {
           can('customers', 2) && (
             <>
               <Link to="/customers/import" className="inline-flex min-h-11 items-center rounded-[9px] border border-line bg-white px-4 font-semibold hover:border-blue hover:text-blue">
-                Import from file
+                Import<span className="max-md:hidden">&nbsp;from file</span>
               </Link>
               <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
                 New customer
@@ -60,7 +60,10 @@ export function CustomersPage() {
       </div>
       <Card>
         <Table
-          heads={['Customer', 'Last checkup', 'Right eye', 'Left eye', 'Main condition', 'Checkup', { label: 'Balance', right: true }]}
+          lead={(i) => (
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-blue2 text-sm font-bold text-blue">{initials(rows[i]?.name ?? '')}</span>
+          )}
+          heads={['Customer', 'Last checkup', { label: 'Right eye' }, { label: 'Left eye' }, 'Main condition', { label: 'Checkup', phone: 'tag' }, { label: 'Balance', right: true }]}
           rows={rows.map((c) => {
             const e = latestExam(s, c.id);
             const t = trackConditions(s, c.id).rows
@@ -86,7 +89,7 @@ export function CustomersPage() {
                 '-'
               ),
               <Status label={checkupStatus(s, c.id)} />,
-              <span className="num">{bal ? inr(bal) : '-'}</span>,
+              bal ? <span className="num">{inr(bal)}<span className="text-sm font-normal text-mute sm:hidden"> due</span></span> : '-',
             ];
           })}
           empty="No customer matches. Clear the search or add a new customer."

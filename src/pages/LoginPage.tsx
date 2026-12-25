@@ -78,12 +78,12 @@ function Layout({ shop, logo, children }: { shop: string; logo?: string; childre
   return (
     <div className="grid min-h-dvh bg-white md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <BrandPanel />
-      <div className="mx-auto w-full max-w-[560px] self-center px-6 py-10 sm:px-12">
+      <div className="mx-auto w-full max-w-[560px] self-center px-6 py-10 max-sm:px-5 max-sm:pt-8 max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-12">
         {/* Phones do not show the brand panel, so the logo sits above the form. */}
-        <img src={shifaLogo} alt="" width={1128} height={1330} className="mx-auto mb-6 h-36 w-auto md:hidden" />
-        <div className="mb-1.5 flex items-center gap-3">
+        <img src={shifaLogo} alt="" width={1128} height={1330} className="mx-auto mb-5 h-28 w-auto md:hidden" />
+        <div className="mb-1.5 flex items-center gap-3 max-md:justify-center max-md:text-center">
           {logo && <img src={logo} alt="" className="size-12 rounded-[10px] border border-line object-contain p-1" />}
-          <h1 className="text-[34px]">{shop || 'Optical CRM'}</h1>
+          <h1 className="text-[34px] max-md:text-2xl">{shop || 'Optical CRM'}</h1>
         </div>
         {children}
         <InstallApp variant="light" />
@@ -94,7 +94,7 @@ function Layout({ shop, logo, children }: { shop: string; logo?: string; childre
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="mt-6 rounded-2xl border border-line bg-wash p-5">
+    <div className="mt-6 rounded-2xl border border-line bg-wash p-5 max-sm:p-4">
       <h2 className="mb-2">{title}</h2>
       {children}
     </div>
@@ -286,7 +286,7 @@ function EmailSignIn({ legacy, onLocked }: { legacy: SignInName[]; onLocked: () 
         }
       }}
     >
-      <p className="text-mute">Sign in with your email and password.</p>
+      <p className="text-mute max-md:text-center">Sign in with your email and password.</p>
       <Field label="Email"><Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
       <Field label="Password"><Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
       {error && <Alert>{error}</Alert>}
@@ -449,9 +449,9 @@ function PinSignIn({ names, onLocked }: { names: SignInName[]; onLocked?: () => 
 
   return (
     <>
-      <p className="text-mute">Choose your name and enter your PIN.</p>
+      <p className="text-mute max-md:text-center">Choose your name and enter your PIN.</p>
 
-      <div role="radiogroup" aria-label="Your name" className="my-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div role="radiogroup" aria-label="Your name" className="my-5 grid grid-cols-2 gap-2 max-sm:my-4">
         {names.map((u) => {
           const checked = u.id === selected?.id;
           return (
@@ -469,7 +469,7 @@ function PinSignIn({ names, onLocked }: { names: SignInName[]; onLocked?: () => 
               }`}
             >
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue2 text-sm font-bold text-blue">{initials(u.name)}</span>
-              <span>
+              <span className="min-w-0">
                 {u.name}
                 <small className="block text-[13px] font-normal text-mute">
                   {u.role}
@@ -518,7 +518,7 @@ function PinPad({ label, length, notice, onComplete }: { label: string; length: 
   });
 
   return (
-      <div className="mx-auto w-fit">
+      <div className="mx-auto w-fit max-sm:w-full max-sm:max-w-[320px]">
         <p className="text-center font-semibold">{label}</p>
         <div className="my-2.5 flex h-6 items-center justify-center gap-3.5" role="img" aria-label={busy ? 'Checking PIN' : `${pin.length} of ${length} digits entered`}>
           {busy ? (
@@ -536,15 +536,15 @@ function PinPad({ label, length, notice, onComplete }: { label: string; length: 
           </p>
         )}
 
-        <div className="grid w-fit grid-cols-3 gap-2" role="group" aria-label="PIN pad">
+        <div className="grid w-fit grid-cols-3 gap-2 max-sm:w-full max-sm:gap-2.5" role="group" aria-label="PIN pad">
           {KEYS.map((k) => (
             <button
               key={String(k)}
               type="button"
               disabled={busy}
               onClick={() => press(k)}
-              className={`h-[54px] w-[84px] rounded-xl border border-line bg-white font-semibold hover:bg-blue2 disabled:opacity-60 ${
-                typeof k === 'number' ? 'text-xl' : 'text-[15px]'
+              className={`h-[54px] w-[84px] rounded-xl border border-line bg-white font-semibold hover:bg-blue2 active:bg-blue2 max-sm:w-full disabled:opacity-60 ${
+                typeof k === 'number' ? 'text-xl max-sm:text-2xl' : 'text-[15px]'
               }`}
             >
               {k}

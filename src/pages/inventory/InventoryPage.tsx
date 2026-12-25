@@ -75,7 +75,7 @@ export function InventoryPage() {
         <>
           <div className="mb-3.5 flex flex-wrap items-center gap-2">
             <SearchBox value={q} onChange={setQ} placeholder="Search item, brand or SKU" />
-            <Select aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)} className="w-auto max-w-[230px]">
+            <Select aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)} className="w-auto max-w-[230px] max-sm:w-[120px]">
               <option value="All">All</option>
               {s.masters.categories.filter((c) => c.name !== 'Services').map((c) => (
                 <option key={c.name}>{c.name}</option>
@@ -84,7 +84,8 @@ export function InventoryPage() {
           </div>
           <Card>
             <Table
-              heads={['Item', 'Category', 'Status', { label: 'In stock', right: true }, { label: 'Cost', right: true }, { label: 'Price', right: true }, 'GST', 'Expiry', '']}
+              phoneCols={3}
+              heads={['Item', { label: 'Category', phone: 'sub' }, 'Status', { label: 'In stock', right: true }, { label: 'Cost', right: true }, { label: 'Price', right: true, phone: 'end' }, 'GST', 'Expiry', '']}
               rows={rows.map((p) => {
                 const n = st[p.id] ?? 0;
                 const s2 = stockStatus(p, n);
@@ -119,7 +120,7 @@ export function InventoryPage() {
                     ''
                   ),
                   can('inventory', 2) ? (
-                    <div className="flex flex-nowrap gap-2">
+                    <div className="flex flex-nowrap gap-2 max-sm:[&>*]:flex-1">
                       <Button small onClick={() => setStockFor(p)}>Add stock</Button>
                       <Button small onClick={() => setEditing(p)}>Edit</Button>
                     </div>
@@ -138,7 +139,7 @@ export function InventoryPage() {
         <Card>
           <p className="mb-2 text-mute">What an optical shop usually stocks, checked against your list.</p>
           <Table
-            heads={['Group', 'What to keep', 'Your items', 'Status', '']}
+            heads={['Group', { label: 'What to keep', phone: 'sub' }, 'Your items', 'Status', '']}
             rows={RECOMMENDED.map(([c, t]) => {
               const n = s.products.filter((p) => p.cat === c).length;
               return [
@@ -156,7 +157,7 @@ export function InventoryPage() {
       {tab === 'Stock movement' && (
         <Card>
           <Table
-            heads={['Date', 'Item', 'Type', 'Reference', { label: 'Change', right: true }]}
+            heads={[{ label: 'Date', phone: 'sub' }, { label: 'Item', phone: 'title' }, { label: 'Type', phone: 'tag' }, { label: 'Reference', phone: 'sub' }, { label: 'Change', right: true }]}
             rows={s.moves
               .map((m, i) => ({ m, i }))
               .sort((a, b) => (a.m.date !== b.m.date ? (a.m.date < b.m.date ? 1 : -1) : b.i - a.i))
@@ -179,7 +180,7 @@ export function InventoryPage() {
           action={can('inventory', 2) && <Button small onClick={() => setSupplierOpen(true)}>Add supplier</Button>}
         >
           <Table
-            heads={['Name', 'Supplies', 'Phone']}
+            heads={['Name', { label: 'Supplies', phone: 'sub' }, { label: 'Phone', phone: 'sub' }]}
             rows={s.suppliers.map((x) => [<b>{x.name}</b>, x.items, x.phone])}
           />
         </Card>

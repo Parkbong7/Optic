@@ -47,8 +47,8 @@ export function ExpensesPage() {
         actions={
           <>
             <label className="block text-sm font-semibold">
-              <span className="block text-[13px]">Month</span>
-              <Input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="w-[170px]" />
+              <span className="block text-[13px] max-md:sr-only">Month</span>
+              <Input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="w-[170px] max-md:w-full" />
             </label>
             {can('expenses', 2) && <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>Add expense</Button>}
           </>
@@ -68,7 +68,7 @@ export function ExpensesPage() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
         <Card>
           <Table
-            heads={['Date', 'Type', 'Note', 'Status', { label: 'Amount', right: true }, '']}
+            heads={[{ label: 'Date', phone: 'sub' }, { label: 'Type', phone: 'title' }, { label: 'Note', phone: 'sub' }, 'Status', { label: 'Amount', right: true }, '']}
             rows={list.map((e) => {
               const overdue = e.status !== 'Paid' && e.date < now;
               return [

@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { Button, Card, Empty, PageHeader, Pill, STATUS_TONE, Status, Tabs, TextButton } from '../../components/ui/primitives';
+import { Button, Card, Empty, KPI_CELL, PageHeader, Pill, STATUS_TONE, Status, Tabs, TextButton } from '../../components/ui/primitives';
 import { Table } from '../../components/ui/forms';
 import { orderNo } from '../../data/store';
 import { TrendChart } from '../../components/charts/Charts';
@@ -105,8 +105,9 @@ export function CustomerProfile() {
 
   return (
     <>
-      <Link to="/customers" className="mb-2 inline-block font-semibold text-blue hover:underline">Back to customers</Link>
+      <Link to="/customers" className="mb-2 inline-block font-semibold text-blue hover:underline max-md:hidden">Back to customers</Link>
       <PageHeader
+        ownTitle
         title={c.name}
         sub={
           <>
@@ -142,11 +143,11 @@ export function CustomerProfile() {
       {tab === 'Overview' &&
         (e ? (
           <>
-            <div className="mb-4 grid gap-4 lg:grid-cols-2">
+            <div className="mb-4 grid grid-cols-2 gap-4 max-sm:gap-2.5 sm:max-lg:grid-cols-1">
               <EyeCard name="Right eye" eye={e.R} />
               <EyeCard name="Left eye" eye={e.L} />
             </div>
-            <div className="mb-4 grid grid-cols-2 overflow-hidden rounded-2xl border border-line bg-white md:grid-cols-4">
+            <div className="mb-4 grid grid-cols-2 overflow-hidden rounded-2xl border border-line bg-white max-md:gap-px max-md:bg-line md:grid-cols-4">
               <Stat label="Last checkup" value={fmtDate(e.date)} note={`by ${e.by}`} />
               <Stat label="Next checkup" value={fmtDate(next)} note={next <= today() ? 'due now' : 'reminder goes on this day'} />
               <Stat label="Pupil distance" value={e.pd ? `${e.pd} mm` : '-'} />
@@ -190,8 +191,8 @@ export function CustomerProfile() {
               const i = exams.length - 1 - ri;
               const prev = exams[i - 1];
               return (
-                <li key={x.id} className="relative pb-6 pl-12 before:absolute before:top-9 before:bottom-0 before:left-4 before:w-0.5 before:bg-line last:before:hidden">
-                  <span className="absolute top-0 left-0 grid size-[34px] place-items-center rounded-full bg-blue font-bold text-white">{i + 1}</span>
+                <li key={x.id} className="relative pb-6 pl-12 before:absolute before:top-9 before:bottom-0 before:left-4 before:w-0.5 before:bg-line max-sm:pb-4 max-sm:pl-0 max-sm:before:hidden last:before:hidden">
+                  <span className="absolute top-0 left-0 max-sm:hidden grid size-[34px] place-items-center rounded-full bg-blue font-bold text-white">{i + 1}</span>
                   <Card>
                     <header className="mb-3 flex flex-wrap items-center gap-2">
                       <h2 className="flex-1">Visit {i + 1}: {fmtDate(x.date)}</h2>
@@ -216,7 +217,7 @@ export function CustomerProfile() {
       {tab === 'Bills' && (
         <Card>
           <Table
-            heads={['Bill', 'Date', 'Type', 'Status', { label: 'Total', right: true }, { label: 'Balance', right: true }]}
+            heads={['Bill', { label: 'Date', phone: 'sub' }, { label: 'Type', phone: 'tag' }, 'Status', { label: 'Total', right: true, phone: 'end' }, { label: 'Balance', right: true }]}
             rows={inv.map((i) => [
               can('invoices') ? (
                 <TextButton onClick={() => setInvoiceId(i.id)} className="num">{i.no}</TextButton>
@@ -227,7 +228,7 @@ export function CustomerProfile() {
               <Status label={i.gst ? 'With GST' : 'Without GST'} />,
               <Status label={invoiceStatus(i)} />,
               inr(i.total),
-              inr(balance(i)),
+              balance(i) ? inr(balance(i)) : '-',
             ])}
             empty="No bills yet."
           />
@@ -237,7 +238,7 @@ export function CustomerProfile() {
       {tab === 'Lens orders' && (
         <Card>
           <Table
-            heads={['Order', 'Ordered', 'Product', 'Lab', 'Due', 'Status']}
+            heads={[{ label: 'Order', phone: 'sub' }, 'Ordered', { label: 'Product', phone: 'title' }, { label: 'Lab', phone: 'sub' }, 'Due', 'Status']}
             rows={orders.map((o) => [<span className="num">{orderNo(o)}</span>, fmtDate(o.date), o.item, o.lab, fmtDate(o.due), <Status label={o.status} />])}
             empty="No lens orders yet."
           />
@@ -247,7 +248,7 @@ export function CustomerProfile() {
       {tab === 'Messages' && (
         <Card>
           <Table
-            heads={['Date', 'Message', 'Status']}
+            heads={[{ label: 'Date', phone: 'sub' }, { label: 'Message', phone: 'title' }, 'Status']}
             rows={msgs.map((m) => [fmtDate(m.date), m.type, <Status label={m.status} />])}
             empty="No WhatsApp messages yet."
           />
@@ -263,9 +264,9 @@ export function CustomerProfile() {
 
 function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <div className="border-line px-4 py-4 md:px-[18px] max-md:border-b [&:not(:nth-child(2n+1))]:border-l md:[&:not(:first-child)]:border-l">
+    <div className={KPI_CELL}>
       <span className="block text-sm text-mute">{label}</span>
-      <strong className="num block text-[22px] leading-snug font-bold">{value}</strong>
+      <strong className="num block text-[22px] leading-snug font-bold max-sm:text-lg">{value}</strong>
       {note && <em className="block text-[13px] not-italic text-mute">{note}</em>}
     </div>
   );
@@ -278,7 +279,8 @@ function VisitTable({ exam, prev }: { exam: Exam; prev: Exam | undefined }) {
   ];
   return (
     <Table
-      heads={['Eye', 'SPH', 'CYL', 'Axis', 'ADD', 'Vision', 'Since last visit']}
+      phoneCols={5}
+      heads={['Eye', 'SPH', 'CYL', 'Axis', 'ADD', 'Vision', { label: 'Since last visit', phone: 'sub' }]}
       rows={rows.map(([n, e, p]) => [
         <b>{n}</b>,
         <span className="num">{pw(e.sph)}</span>,

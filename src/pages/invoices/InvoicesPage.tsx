@@ -60,7 +60,7 @@ export function InvoicesPage() {
       </div>
       <Card>
         <Table
-          heads={['Bill', 'Date', 'Customer', 'Type', 'Status', { label: 'Total', right: true }, { label: 'Balance', right: true }]}
+          heads={['Bill', { label: 'Date', phone: 'sub' }, { label: 'Customer', phone: 'sub' }, { label: 'Type', phone: 'tag' }, 'Status', { label: 'Total', right: true, phone: 'end' }, { label: 'Balance', right: true }]}
           rows={list.slice(0, shown).map((i) => [
             <TextButton onClick={() => setOpenId(i.id)} className="num">{i.no}</TextButton>,
             fmtDate(i.date),

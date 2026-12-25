@@ -7,10 +7,11 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { InvoiceA4, InvoiceReceipt } from '../../components/InvoiceDocument';
-import { Button, Chips } from '../../components/ui/primitives';
+import { Button, Chips, TextButton } from '../../components/ui/primitives';
 import { Field, FieldGrid, FormModal, Input, Modal, Select, Textarea, useToast } from '../../components/ui/forms';
 import { cancelInvoice, collectPayment, downloadInvoicePdf, queueInvoiceMessage, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
+import { usePhone } from '../../hooks/useMedia';
 import { balance } from '../../lib/billing';
 import { invoiceView } from '../../lib/invoiceView';
 
@@ -21,6 +22,9 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
   const { can } = useAccess();
   const toast = useToast();
   const [layout, setLayout] = useState<Layout>('A4');
+  // Phones: the A4 page is shrunk to the screen width; a tap switches to full size.
+  const phone = usePhone();
+  const [actual, setActual] = useState(false);
   const [collecting, setCollecting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const inv = s.invoices.find((x) => x.id === invoiceId) ?? null;
@@ -28,6 +32,7 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
 
   useEffect(() => {
     if (!invoiceId) {
+      setActual(false);
       setCollecting(false);
       setCancelling(false);
     }
@@ -37,6 +42,7 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
 
   const b = balance(inv);
   const v = invoiceView(inv, s.company, cust, s.orders);
+  const fit = phone && layout === 'A4' && !actual;
   const bill = layout === 'Thermal' ? <InvoiceReceipt v={v} company={s.company} /> : <InvoiceA4 v={v} company={s.company} />;
 
   return (
@@ -48,9 +54,12 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
         title={`${inv.gst ? 'Tax invoice' : 'Bill'} ${inv.no}`}
         footer={
           <>
-            <div className="mr-auto flex items-center gap-2">
-              <span className="text-sm text-mute">Print as</span>
+            <div className="mr-auto flex items-center gap-2 max-sm:w-full">
+              <span className="text-sm whitespace-nowrap text-mute">Print as</span>
               <Chips value={layout} options={['A4', 'Thermal'] as const} onChange={setLayout} label="Print layout" />
+              {phone && layout === 'A4' && (
+                <TextButton className="ml-auto text-sm" onClick={() => setActual((x) => !x)}>{actual ? 'Fit to screen' : 'Full size'}</TextButton>
+              )}
             </div>
             {!inv.cancelled && can('invoices', 2) && (
               <Button variant="danger" onClick={() => setCancelling(true)}>Cancel bill</Button>
@@ -71,12 +80,12 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
             )}
             <Button onClick={() => void downloadInvoicePdf(inv.id).then((err) => err && toast.show(err))}>Download PDF</Button>
             <Button onClick={() => window.print()}>Print</Button>
-            <Button variant="primary" onClick={onClose}>Done</Button>
+            {!phone && <Button variant="primary" onClick={onClose}>Done</Button>}
           </>
         }
       >
-        <div className="-m-5 overflow-x-auto bg-wash p-4">
-          <div className={`mx-auto shadow-[0_2px_16px_#0a1d4722] ${layout === 'Thermal' ? 'w-[300px]' : 'min-w-[720px]'}`}>{bill}</div>
+        <div className="-m-5 overflow-x-auto bg-wash p-4 max-sm:-m-4 max-sm:p-3">
+          <div className={`mx-auto shadow-[0_2px_16px_#0a1d4722] ${layout === 'Thermal' ? 'w-[300px]' : 'min-w-[720px]'}`} style={fit ? { zoom: (window.innerWidth - 24) / 720 } : undefined}>{bill}</div>
         </div>
       </Modal>
 

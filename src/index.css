@@ -152,31 +152,82 @@
   }
 }
 
-/* Mobile tables: each row becomes a card, labels come from data-label. */
-@media (max-width: 640px) {
-  table.stack thead {
+/* Phones and tablets. */
+@media (max-width: 639.98px) {
+  /* Tabs and filters: one line that scrolls to the screen edges, without a scrollbar. */
+  .strip {
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+  .strip::-webkit-scrollbar {
     display: none;
   }
-  table.stack tr {
-    display: grid;
-    padding-block: 10px;
-    border-bottom: 1px solid var(--color-line);
+  .strip > :focus-visible {
+    outline-offset: -3px;
   }
-  table.stack td {
-    display: flow-root;
-    border: 0;
-    padding: 3px 0 3px 8em;
-    text-align: start !important;
+  main .strip {
+    flex: none;
+    width: calc(100% + 32px);
+    margin-inline: -16px;
+    padding-inline: 16px;
   }
-  table.stack td::before {
-    content: attr(data-label);
-    float: inline-start;
-    width: 7.5em;
-    margin-inline-start: -8em;
-    color: var(--color-mute);
-    font-size: 13px;
+  main section .strip,
+  main dialog .strip {
+    width: auto;
+    margin-inline: 0;
+    padding-inline: 0;
   }
-  table.stack td:empty {
-    display: none;
+
+  /* Dialogs: a sheet that comes up from the bottom edge. */
+  dialog.sheet {
+    width: 100%;
+    max-width: none;
+    max-height: 92dvh;
+    margin: auto 0 0;
+    border-radius: 20px 20px 0 0;
+  }
+  dialog.sheet > div {
+    max-height: 92dvh;
+  }
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+
+  /* List entries: the link or button in the title answers a tap anywhere on the entry. */
+  .row-title a::after,
+  .row-title button::after {
+    content: '';
+    position: absolute;
+    inset: 0 -16px;
+  }
+  .row-title .text-mute {
+    font-weight: 400;
+  }
+  .row-title button {
+    padding-block: 0;
+  }
+  .row-entry:has(.row-title a:active, .row-title button:active) {
+    background: var(--color-wash);
+    box-shadow: -16px 0 var(--color-wash), 16px 0 var(--color-wash);
+  }
+  .row-action > *,
+  .row-entry p a {
+    position: relative;
+    z-index: 1;
+  }
+}
+@media (max-width: 639.98px) and (prefers-reduced-motion: no-preference) {
+  dialog.sheet[open] {
+    animation: sheet-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes sheet-in {
+    from { transform: translateY(100%); }
+  }
+}
+@media (max-width: 767.98px) {
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
 }

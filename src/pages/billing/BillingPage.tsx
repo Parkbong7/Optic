@@ -9,6 +9,7 @@ import { CustomerFormModal } from '../customers/CustomerForm';
 import { InvoiceModal } from '../invoices/InvoiceModal';
 import { addToCart, changeCartQty, checkCart, clearCart, createInvoice, newCart, updateCart, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
+import { useMedia } from '../../hooks/useMedia';
 import { calc, discountOf, isLensProduct, stockAt } from '../../lib/billing';
 import { latestExam, stockStatus } from '../../lib/domain';
 import { inr, pw, today } from '../../lib/format';
@@ -24,6 +25,8 @@ export function BillingPage() {
   const [cat, setCat] = useState('All');
   const [gstOpen, setGstOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [billOpen, setBillOpen] = useState(false);
+  const wide = useMedia('(min-width: 1280px)');
   const [invoiceId, setInvoiceId] = useState<string | null>(null);
 
   const cart = s.cart ?? newCart();
@@ -68,6 +71,135 @@ export function BillingPage() {
     setGstOpen(true);
   };
 
+  const count = cart.lines.reduce((n, l) => n + l.qty, 0);
+  const customer = cart.cust ? s.customers.find((c) => c.id === cart.cust)?.name ?? '' : 'Walk-in customer';
+  const clear = cart.lines.length > 0 && editable ? <TextButton onClick={() => clearCart()}>Clear</TextButton> : null;
+
+  const bill = (
+    <>
+      <div className="flex items-end gap-2">
+        <Field label="Customer" className="flex-1">
+          <Select value={cart.cust} onChange={(e) => updateCart({ cust: e.target.value })} disabled={!editable}>
+            <option value="">Walk-in customer</option>
+            {s.customers.map((c) => (
+              <option key={c.id} value={c.id}>{`${c.name}, ${c.phone.slice(-5)}`}</option>
+            ))}
+          </Select>
+        </Field>
+        {can('customers', 2) && (
+          <Button icon="plus" aria-label="Add new customer" onClick={() => setAdding(true)} />
+        )}
+      </div>
+
+      {power && (
+        <div className="mt-3 rounded-[9px] bg-blue2 px-3 py-2 text-sm">
+          <b>Power on {power.date}</b>
+          <br />
+          <span className="num">
+            R {pw(power.R.sph)}
+            {power.R.cyl ? ` / ${pw(power.R.cyl)} × ${power.R.axis}` : ''}
+            {power.R.add ? ` ADD ${pw(power.R.add)}` : ''}
+            <br />
+            L {pw(power.L.sph)}
+            {power.L.cyl ? ` / ${pw(power.L.cyl)} × ${power.L.axis}` : ''}
+            {power.L.add ? ` ADD ${pw(power.L.add)}` : ''}
+          </span>
+        </div>
+      )}
+
+      {cart.lines.length ? (
+        <>
+          <ul className="mt-2">
+            {cart.lines.map((l) => {
+              const p = productById(l.p);
+              const maxed = !p?.service && l.qty >= (stock[l.p] ?? 0);
+              return (
+                <li key={l.p} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-1 border-b border-line2 py-2.5">
+                  <b>{p?.name}</b>
+                  <b className="num text-right">{inr(l.qty * l.price)}</b>
+                  <span className="text-[13px] text-mute">
+                    {inr(l.price)} each, GST {p?.gst ?? 0}%
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <Button small className="max-xl:size-11 max-xl:text-lg" aria-label={`One less ${p?.name}`} disabled={!editable} onClick={() => changeCartQty(l.p, -1)}>-</Button>
+                    <span className="num min-w-[26px] text-center font-semibold">{l.qty}</span>
+                    <Button small className="max-xl:size-11 max-xl:text-lg" aria-label={`One more ${p?.name}`} disabled={!editable || maxed} onClick={() => addItem(l.p)}>+</Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="mt-3 grid grid-cols-[1fr_84px] gap-2">
+            <Field label="Discount">
+              <Input type="number" min={0} inputMode="decimal" placeholder="0" value={cart.disc} disabled={!editable} onChange={(e) => updateCart({ disc: e.target.value })} />
+            </Field>
+            <Field label="In">
+              <Select value={cart.dt} disabled={!editable} onChange={(e) => updateCart({ dt: e.target.value as '₹' | '%' })}>
+                <option>₹</option>
+                <option>%</option>
+              </Select>
+            </Field>
+          </div>
+
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <Field label="Payment">
+              <Select value={cart.pay} disabled={!editable} onChange={(e) => updateCart({ pay: e.target.value as 'Full' | 'Advance' })}>
+                <option>Full</option>
+                <option>Advance</option>
+              </Select>
+            </Field>
+            <Field label="Mode">
+              <Select value={cart.mode} disabled={!editable} onChange={(e) => updateCart({ mode: e.target.value })}>
+                {s.masters.modes.map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          {cart.pay === 'Advance' && (
+            <div className="mt-2">
+              <Field label="Advance paid now (₹)">
+                <Input type="number" min={0} value={cart.adv} disabled={!editable} onChange={(e) => updateCart({ adv: e.target.value })} />
+              </Field>
+            </div>
+          )}
+
+          {cart.cust && hasLens && (
+            <div className="mt-3 grid gap-2">
+              <label className="flex min-h-11 items-center gap-2.5 font-semibold">
+                <Input type="checkbox" checked={cart.lab} disabled={!editable} onChange={(e) => updateCart({ lab: e.target.checked })} />
+                Create a lens order for the lab
+              </label>
+              {cart.lab && (
+                <Field label="Delivery date">
+                  <Input type="date" min={today()} value={cart.due} disabled={!editable} onChange={(e) => updateCart({ due: e.target.value })} />
+                </Field>
+              )}
+            </div>
+          )}
+
+          <div className="mt-3 grid gap-1 text-sm" aria-live="polite">
+            <div className="flex justify-between"><span>Items</span><span className="num">{inr(totals.gross)}</span></div>
+            {discount > 0 && <div className="flex justify-between"><span>Discount</span><span className="num">-{inr(discount, 2)}</span></div>}
+            <div className="flex items-baseline justify-between border-t border-line pt-2 text-xl font-bold">
+              <span className="text-base">Total before GST</span>
+              <span className="num">{inr(totals.taxable, totals.taxable % 1 ? 2 : 0)}</span>
+            </div>
+          </div>
+
+          <div className="mt-3">
+            <Button variant="primary" className="w-full" onClick={finish} disabled={!editable}>
+              Finish bill
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Empty>No items yet. Tap an item to start.</Empty>
+      )}
+    </>
+  );
+
   return (
     <>
       <PageHeader title="Billing" sub="Tap items to add them, then finish the bill." />
@@ -91,9 +223,10 @@ export function BillingPage() {
           <div className="mb-3.5">
             <Chips value={cat} options={['All', ...s.masters.categories.map((c) => c.name)]} onChange={setCat} label="Category" />
           </div>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(158px,1fr))] gap-2.5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(158px,1fr))] gap-2.5 max-sm:grid-cols-2">
             {products.map((p) => {
-              const have = (stock[p.id] ?? 0) - (cart.lines.find((l) => l.p === p.id)?.qty ?? 0);
+              const inBill = cart.lines.find((l) => l.p === p.id)?.qty ?? 0;
+              const have = (stock[p.id] ?? 0) - inBill;
               const blocked = !editable || (!p.service && have <= 0);
               return (
                 <button
@@ -102,14 +235,17 @@ export function BillingPage() {
                   disabled={blocked}
                   onClick={() => addItem(p.id)}
                   aria-label={`Add ${p.name}, ${inr(p.price)}`}
-                  className="flex min-h-32 flex-col gap-0.5 rounded-xl border border-line bg-white p-3 text-left hover:border-blue hover:shadow-[inset_0_0_0_1px_#1d4ed8] disabled:opacity-50"
+                  className={`relative flex min-h-32 flex-col gap-0.5 rounded-xl border bg-white p-3 text-left hover:border-blue hover:shadow-[inset_0_0_0_1px_#1d4ed8] active:bg-blue2 disabled:opacity-50 max-sm:min-h-[116px] ${inBill ? 'border-blue shadow-[inset_0_0_0_1px_#1d4ed8]' : 'border-line'}`}
                 >
+                  {inBill > 0 && (
+                    <span className="num absolute -top-1.5 -right-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-blue px-1.5 text-[13px] font-bold text-white ring-2 ring-wash">{inBill}</span>
+                  )}
                   <b className="leading-tight">{p.name}</b>
                   <span className="text-[13px] text-mute">
                     {p.sku}
                     {p.brand ? `, ${p.brand}` : ''}
                   </span>
-                  <span className="mt-auto flex items-end justify-between gap-1.5 pt-2 font-bold">
+                  <span className="mt-auto flex flex-wrap items-end justify-between gap-x-1.5 gap-y-0.5 pt-2 font-bold">
                     <span className="num">{inr(p.price)}</span>
                     {p.service ? <Pill tone="grey">Service</Pill> : <Pill tone={STATUS_TONE[stockStatus(p, have)]}>{have > 0 ? `${have} left` : 'Out'}</Pill>}
                   </span>
@@ -120,129 +256,20 @@ export function BillingPage() {
           </div>
         </div>
 
-        <Card id="current-bill" className="h-fit scroll-mt-16 xl:sticky xl:top-4" title="Current bill" action={cart.lines.length > 0 && editable ? <TextButton onClick={() => clearCart()}>Clear</TextButton> : null}>
-          <div className="flex items-end gap-2">
-            <Field label="Customer" className="flex-1">
-              <Select value={cart.cust} onChange={(e) => updateCart({ cust: e.target.value })} disabled={!editable}>
-                <option value="">Walk-in customer</option>
-                {s.customers.map((c) => (
-                  <option key={c.id} value={c.id}>{`${c.name}, ${c.phone.slice(-5)}`}</option>
-                ))}
-              </Select>
-            </Field>
-            {can('customers', 2) && (
-              <Button icon="plus" aria-label="Add new customer" onClick={() => setAdding(true)} />
-            )}
-          </div>
-
-          {power && (
-            <div className="mt-3 rounded-[9px] bg-blue2 px-3 py-2 text-sm">
-              <b>Power on {power.date}</b>
-              <br />
-              <span className="num">
-                R {pw(power.R.sph)}
-                {power.R.cyl ? ` / ${pw(power.R.cyl)} × ${power.R.axis}` : ''}
-                {power.R.add ? ` ADD ${pw(power.R.add)}` : ''}
-                <br />
-                L {pw(power.L.sph)}
-                {power.L.cyl ? ` / ${pw(power.L.cyl)} × ${power.L.axis}` : ''}
-                {power.L.add ? ` ADD ${pw(power.L.add)}` : ''}
-              </span>
-            </div>
-          )}
-
-          {cart.lines.length ? (
-            <>
-              <ul className="mt-2">
-                {cart.lines.map((l) => {
-                  const p = productById(l.p);
-                  const maxed = !p?.service && l.qty >= (stock[l.p] ?? 0);
-                  return (
-                    <li key={l.p} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-1 border-b border-line2 py-2.5">
-                      <b>{p?.name}</b>
-                      <b className="num text-right">{inr(l.qty * l.price)}</b>
-                      <span className="text-[13px] text-mute">
-                        {inr(l.price)} each, GST {p?.gst ?? 0}%
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <Button small aria-label={`One less ${p?.name}`} disabled={!editable} onClick={() => changeCartQty(l.p, -1)}>-</Button>
-                        <span className="num min-w-[26px] text-center font-semibold">{l.qty}</span>
-                        <Button small aria-label={`One more ${p?.name}`} disabled={!editable || maxed} onClick={() => addItem(l.p)}>+</Button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-
-              <div className="mt-3 grid grid-cols-[1fr_84px] gap-2">
-                <Field label="Discount">
-                  <Input type="number" min={0} inputMode="decimal" placeholder="0" value={cart.disc} disabled={!editable} onChange={(e) => updateCart({ disc: e.target.value })} />
-                </Field>
-                <Field label="In">
-                  <Select value={cart.dt} disabled={!editable} onChange={(e) => updateCart({ dt: e.target.value as '₹' | '%' })}>
-                    <option>₹</option>
-                    <option>%</option>
-                  </Select>
-                </Field>
-              </div>
-
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <Field label="Payment">
-                  <Select value={cart.pay} disabled={!editable} onChange={(e) => updateCart({ pay: e.target.value as 'Full' | 'Advance' })}>
-                    <option>Full</option>
-                    <option>Advance</option>
-                  </Select>
-                </Field>
-                <Field label="Mode">
-                  <Select value={cart.mode} disabled={!editable} onChange={(e) => updateCart({ mode: e.target.value })}>
-                    {s.masters.modes.map((m) => (
-                      <option key={m}>{m}</option>
-                    ))}
-                  </Select>
-                </Field>
-              </div>
-              {cart.pay === 'Advance' && (
-                <div className="mt-2">
-                  <Field label="Advance paid now (₹)">
-                    <Input type="number" min={0} value={cart.adv} disabled={!editable} onChange={(e) => updateCart({ adv: e.target.value })} />
-                  </Field>
-                </div>
-              )}
-
-              {cart.cust && hasLens && (
-                <div className="mt-3 grid gap-2">
-                  <label className="flex min-h-11 items-center gap-2.5 font-semibold">
-                    <Input type="checkbox" checked={cart.lab} disabled={!editable} onChange={(e) => updateCart({ lab: e.target.checked })} />
-                    Create a lens order for the lab
-                  </label>
-                  {cart.lab && (
-                    <Field label="Delivery date">
-                      <Input type="date" min={today()} value={cart.due} disabled={!editable} onChange={(e) => updateCart({ due: e.target.value })} />
-                    </Field>
-                  )}
-                </div>
-              )}
-
-              <div className="mt-3 grid gap-1 text-sm" aria-live="polite">
-                <div className="flex justify-between"><span>Items</span><span className="num">{inr(totals.gross)}</span></div>
-                {discount > 0 && <div className="flex justify-between"><span>Discount</span><span className="num">-{inr(discount, 2)}</span></div>}
-                <div className="flex items-baseline justify-between border-t border-line pt-2 text-xl font-bold">
-                  <span className="text-base">Total before GST</span>
-                  <span className="num">{inr(totals.taxable, totals.taxable % 1 ? 2 : 0)}</span>
-                </div>
-              </div>
-
-              <div className="mt-3">
-                <Button variant="primary" className="w-full" onClick={finish} disabled={!editable}>
-                  Finish bill
-                </Button>
-              </div>
-            </>
-          ) : (
-            <Empty>No items yet. Tap an item to start.</Empty>
-          )}
-        </Card>
+        {wide && (
+          <Card className="h-fit xl:sticky xl:top-4" title="Current bill" action={clear}>
+            {bill}
+          </Card>
+        )}
       </div>
+
+      <Modal
+        open={billOpen && !wide}
+        onClose={() => setBillOpen(false)}
+        title={<span className="flex items-baseline justify-between gap-3">Current bill <span className="text-base">{clear}</span></span>}
+      >
+        {bill}
+      </Modal>
 
       <GstChoiceModal
         open={gstOpen}
@@ -250,11 +277,12 @@ export function BillingPage() {
         lines={cart.lines}
         discount={discount}
         products={s.products}
-        customerName={cart.cust ? s.customers.find((c) => c.id === cart.cust)?.name ?? '' : 'Walk-in customer'}
+        customerName={customer}
         onChoose={async (gst) => {
           const r = await createInvoice(gst);
           setGstOpen(false);
           if ('error' in r) return toast.show(r.error);
+          setBillOpen(false);
           toast.show('Bill saved');
           setInvoiceId(r.id);
         }}
@@ -263,20 +291,27 @@ export function BillingPage() {
       <CustomerFormModal open={adding} onClose={() => setAdding(false)} onSaved={(id) => updateCart({ cust: id })} />
       <InvoiceModal invoiceId={invoiceId} onClose={() => setInvoiceId(null)} />
 
-      {/* Phones and tablets: the bill sits below the items, so keep a way to reach it in view. */}
-      {cart.lines.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-white/95 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] shadow-[0_-4px_14px_#0a1d4714] backdrop-blur md:left-[212px] xl:hidden">
-          <button
-            type="button"
-            onClick={() => document.getElementById('current-bill')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl bg-blue px-4 font-semibold text-white hover:bg-blue-hover"
-          >
-            <span>View bill · {cart.lines.reduce((n, l) => n + l.qty, 0)} {cart.lines.reduce((n, l) => n + l.qty, 0) === 1 ? 'item' : 'items'}</span>
-            <span className="num">{inr(totals.total)} before GST</span>
-          </button>
-        </div>
+      {/* Phones and tablets: the bill opens over the items, and this bar keeps the total in view. */}
+      {!wide && (
+        <>
+          <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-10 border-t border-line bg-white px-3 py-2.5 shadow-[0_-4px_14px_#0a1d4714] md:bottom-0 md:left-[212px] md:px-4">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => setBillOpen(true)}
+              className={`flex min-h-13 w-full items-center gap-3 rounded-xl px-3.5 text-left font-semibold ${count ? 'bg-blue text-white hover:bg-blue-hover' : 'bg-blue2 text-navy'}`}
+            >
+              <span className={`num grid h-7 min-w-7 place-items-center rounded-lg px-1.5 text-sm font-bold ${count ? 'bg-white text-blue' : 'bg-white text-mute'}`}>{count}</span>
+              <span className="min-w-0 flex-1 leading-tight">
+                View bill
+                <span className={`block truncate text-[13px] font-normal ${count ? 'text-white/85' : 'text-mute'}`}>{customer}</span>
+              </span>
+              <span className="num text-lg font-bold">{inr(totals.taxable, totals.taxable % 1 ? 2 : 0)}</span>
+            </button>
+          </div>
+          <div className="h-20" aria-hidden="true" />
+        </>
       )}
-      {cart.lines.length > 0 && <div className="h-20 xl:hidden" aria-hidden="true" />}
     </>
   );
 }

@@ -198,7 +198,7 @@ function CompanyTab() {
           <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
             {s.company.logo && <img src={s.company.logo} alt="Current logo" className="h-16 max-w-[180px] rounded-[10px] border border-line object-contain p-1.5" />}
             <Field label="Logo (PNG or JPG, under 5 MB). Saved as soon as you choose it." error={logoError}>
-              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!edit || logoBusy} onChange={(e) => void onLogo(e.target.files?.[0])} className="mt-1 block min-h-11 text-sm" />
+              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!edit || logoBusy} onChange={(e) => void onLogo(e.target.files?.[0])} className="mt-1 block min-h-11 w-full text-sm" />
             </Field>
             {logoBusy && <p role="status" className="flex items-center gap-2 text-sm text-mute"><Hourglass className="size-5 text-blue" /> Saving logo…</p>}
           </div>
@@ -503,7 +503,7 @@ function UsersTab() {
           : 'Staff sign in with their name and a 4-digit PIN. No email or password is needed.'}
       </p>
       <Table
-        heads={['Name', 'Role', 'Status', '']}
+        heads={['Name', { label: 'Role', phone: 'sub' }, 'Status', '']}
         rows={s.users.map((u) => [
           <b>{u.name}</b>,
           s.roles.find((r) => r.id === u.role)?.name ?? '',
@@ -606,7 +606,7 @@ function RolesTab() {
         {role?.id === ROLE_IDS.superAdmin ? ' always has full access, and alone manages users, roles and devices.' : fixed ? ' always has full access, except users, roles and devices.' : ''}
       </p>
       <Table
-        heads={['Module', 'Access']}
+        heads={['Module', { label: 'Access', phone: 'action' }]}
         rows={MODULES.map((m) => [
           <b>{m.label}</b>,
           <Select
@@ -766,7 +766,7 @@ function AuditTab() {
   return (
     <Card title="Audit log" action={<span className="text-[13px] text-mute">Read-only</span>}>
       <Table
-        heads={['When', 'User', 'Action', 'Record']}
+        heads={[{ label: 'When', phone: 'sub' }, { label: 'User', phone: 'sub' }, { label: 'Action', phone: 'title' }, { label: 'Record', phone: 'sub' }]}
         rows={s.audit.slice(0, 200).map((a) => {
           const d = new Date(a.at);
           const when = `${fmtDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)} ${time12(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)}`;

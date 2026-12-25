@@ -1,10 +1,11 @@
 // Modal dialog, form fields, table and toast. Built on the native <dialog> element.
 
-import { useEffect, useId, useRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { Fragment, isValidElement, useEffect, useId, useRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { createContext, useCallback, useContext, useState } from 'react';
 import { Button, Empty, SubmitButton } from './primitives';
 import { Hourglass } from './Hourglass';
 import { Icon } from './Icon';
+import { usePhone } from '../../hooks/useMedia';
 
 // ---------- Modal ----------
 
@@ -24,13 +25,18 @@ export function Modal({ open, onClose, title, children, footer, wide, role = 'di
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      d.showModal();
+      // Not the first button: a barcode scanner's Enter key would press it.
+      d.focus();
+    }
     if (!open && d.open) d.close();
   }, [open]);
 
   return (
     <dialog
       ref={ref}
+      tabIndex={-1}
       role={role}
       aria-labelledby={titleId}
       onCancel={(e) => {
@@ -40,14 +46,14 @@ export function Modal({ open, onClose, title, children, footer, wide, role = 'di
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}
-      className={`m-auto w-[min(640px,calc(100vw-24px))] max-h-[calc(100%-24px)] overflow-hidden rounded-2xl border-0 bg-white p-0 text-ink shadow-[0_24px_70px_#0a1d4755] ${
+      className={`sheet m-auto outline-none w-[min(640px,calc(100vw-24px))] max-h-[calc(100%-24px)] overflow-hidden rounded-2xl border-0 bg-white p-0 text-ink shadow-[0_24px_70px_#0a1d4755] ${
         wide ? 'w-[min(860px,calc(100vw-24px))]' : ''
       }`}
     >
       {open && (
-        <div className="flex max-h-[calc(100vh-24px)] flex-col">
-          <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-white px-5 py-4">
-            <h2 id={titleId} className="flex-1 text-[19px]">
+        <div className="flex max-h-[calc(100dvh-24px)] flex-col">
+          <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-white px-5 py-4 max-sm:py-2 max-sm:pr-2 max-sm:pl-4">
+            <h2 id={titleId} className="flex-1 text-[19px] max-sm:text-lg max-sm:leading-tight">
               {title}
             </h2>
             <button
@@ -59,8 +65,8 @@ export function Modal({ open, onClose, title, children, footer, wide, role = 'di
               <Icon name="x" />
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
-          {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-white px-5 py-3.5">{footer}</div>}
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 max-sm:p-4">{children}</div>
+          {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-white px-5 py-3.5 max-sm:px-4 max-sm:pt-3 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:[&>button]:flex-1">{footer}</div>}
         </div>
       )}
     </dialog>
@@ -88,7 +94,7 @@ export function FormModal({ open, onClose, title, submitLabel, onSubmit, error, 
       footer={
         <>
           {error && (
-            <p role="alert" className="mr-auto flex-1 self-center font-semibold text-bad">
+            <p role="alert" className="mr-auto flex-1 self-center font-semibold text-bad max-sm:basis-full">
               {error}
             </p>
           )}
@@ -176,19 +182,85 @@ export function FieldGrid({ children, cols = 'sm:grid-cols-2' }: { children: Rea
 export interface Head {
   label: string;
   right?: boolean;
+  /**
+   * Where the cell goes on phones, where each row is a list entry: the title (its link covers the whole entry),
+   * the figure at the end of the title line, the grey line below, coloured tags, labelled details, or buttons.
+   */
+  phone?: PhoneSlot;
+}
+type PhoneSlot = 'title' | 'end' | 'sub' | 'tag' | 'field' | 'action' | 'hide';
+
+/** Default places: first column, last right-aligned column, Status, and unnamed columns (buttons). The rest are details. */
+function phoneSlots(hs: Head[]): PhoneSlot[] {
+  const end = hs.some((h) => h.phone === 'end') ? -1 : hs.findLastIndex((h) => h.right && !h.phone);
+  return hs.map((h, i) => h.phone ?? (i === 0 ? 'title' : i === end ? 'end' : h.label === 'Status' ? 'tag' : h.label === '' ? 'action' : 'field'));
 }
 
-export function Table({ heads, rows, foot, empty = 'Nothing here yet.' }: {
+/** Nothing worth a line on a phone: '', '-' or a tag around one of them. */
+function isBlank(c: ReactNode): boolean {
+  if (c === null || c === undefined || c === false || c === '' || c === '-') return true;
+  return isValidElement<{ children?: ReactNode }>(c) && typeof c.type === 'string' && isBlank(c.props.children);
+}
+
+const DETAIL_COLS = { 2: 'grid-cols-2', 3: 'grid-cols-3', 5: 'grid-cols-5' };
+
+function PhoneList({ hs, rows, lead, cols }: { hs: Head[]; rows: ReactNode[][]; lead?: (row: number) => ReactNode; cols: keyof typeof DETAIL_COLS }) {
+  const slots = phoneSlots(hs);
+  return (
+    <ul className="-my-1 divide-y divide-line2">
+      {rows.map((r, ri) => {
+        const at = (slot: PhoneSlot) => r.flatMap((c, i) => (slots[i] === slot && !isBlank(c) ? [{ c, i }] : []));
+        const [sub, tag, field, action] = [at('sub'), at('tag'), at('field'), at('action')];
+        return (
+          <li key={ri} className="row-entry relative flex gap-3 py-3">
+            {lead?.(ri)}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline justify-between gap-3">
+                <div className="row-title min-w-0 font-semibold [overflow-wrap:anywhere]">{at('title').map(({ c, i }) => <Fragment key={i}>{c}</Fragment>)}</div>
+                <div className="num shrink-0 text-right font-bold">{at('end').map(({ c, i }) => <Fragment key={i}>{c}</Fragment>)}</div>
+              </div>
+              {sub.length > 0 && (
+                <p className="text-sm text-mute">
+                  {sub.map(({ c, i }, n) => <Fragment key={i}>{n > 0 && ' · '}{c}</Fragment>)}
+                </p>
+              )}
+              {tag.length > 0 && <div className="mt-1.5 flex flex-wrap items-center gap-1.5">{tag.map(({ c, i }) => <Fragment key={i}>{c}</Fragment>)}</div>}
+              {field.length > 0 && (
+                <dl className={`mt-2 grid gap-x-3 gap-y-1.5 ${DETAIL_COLS[cols]}`}>
+                  {field.map(({ c, i }) => (
+                    <div key={i} className="min-w-0">
+                      <dt className="text-xs text-mute">{hs[i]?.label}</dt>
+                      <dd className="text-sm font-medium [overflow-wrap:anywhere]">{c}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {action.length > 0 && <div className="row-action mt-2.5">{action.map(({ c, i }) => <Fragment key={i}>{c}</Fragment>)}</div>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function Table({ heads, rows, foot, empty = 'Nothing here yet.', lead, phoneCols = 2 }: {
   heads: (Head | string)[];
   rows: ReactNode[][];
   foot?: ReactNode;
   empty?: string;
+  /** Picture before each row on phones, such as initials. */
+  lead?: (row: number) => ReactNode;
+  /** How many labelled details stand side by side on phones. */
+  phoneCols?: keyof typeof DETAIL_COLS;
 }) {
-  const hs = heads.map((h) => (typeof h === 'string' ? { label: h } : h));
+  const phone = usePhone();
+  const hs: Head[] = heads.map((h) => (typeof h === 'string' ? { label: h } : h));
   if (!rows.length) return <Empty>{empty}</Empty>;
+  if (phone) return <PhoneList hs={hs} rows={rows} lead={lead} cols={phoneCols} />;
   return (
     <div className="overflow-x-auto">
-      <table className="stack w-full border-collapse">
+      <table className="w-full border-collapse">
         <thead>
           <tr>
             {hs.map((h, i) => (
@@ -208,7 +280,6 @@ export function Table({ heads, rows, foot, empty = 'Nothing here yet.' }: {
               {r.map((c, ci) => (
                 <td
                   key={ci}
-                  data-label={hs[ci]?.label}
                   className={`px-2.5 py-2.5 align-middle ${hs[ci]?.right ? 'num text-right' : ''}`}
                 >
                   {c}
@@ -239,6 +310,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
   // "Sending…" and the like stay up with an hourglass until the result replaces them.
   const waiting = message.endsWith('…');
+  // Shown as a popover so it sits above an open dialog; showing it again puts it on top of newer ones.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el?.showPopover) return;
+    if (el.matches(':popover-open')) el.hidePopover();
+    if (message) el.showPopover();
+  }, [message, tick]);
   useEffect(() => {
     if (!message) return;
     const t = window.setTimeout(() => setMessage(''), waiting ? 60000 : 3200);
@@ -248,9 +327,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={{ show }}>
       {children}
       <div
+        ref={box}
+        popover="manual"
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed top-4 left-1/2 z-[60] max-w-[90vw] -translate-x-1/2"
+        className="pointer-events-none fixed inset-auto top-[calc(1rem+env(safe-area-inset-top))] left-1/2 z-[60] m-0 w-max max-w-[90vw] -translate-x-1/2 overflow-visible border-0 bg-transparent p-0"
       >
         {message && (
           <p className="flex items-center gap-2.5 rounded-[10px] bg-navy px-4 py-3 font-semibold text-white shadow-lg">

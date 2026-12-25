@@ -51,7 +51,7 @@ export function WhatsAppPage() {
             Every day at {time12(s.wa.time)} the system finds customers whose last checkup was {s.wa.months} months ago and sends
             this message once. A new checkup starts the count again.
           </p>
-          <div className="mt-3.5 flex flex-wrap gap-2">
+          <div className="mt-3.5 flex flex-wrap gap-2 max-sm:[&>*]:grow">
             <Button disabled={!canEdit} onClick={() => setWaOn(!s.wa.on)}>{s.wa.on ? 'Turn off' : 'Turn on'}</Button>
             <Button
               variant="primary"
@@ -110,7 +110,7 @@ export function WhatsAppPage() {
         {tab === 'Chats' && <Chats s={s} selected={chatWith} onSelect={(c) => setChatWith(c || null)} canReply={canEdit} />}
         {tab === 'Message log' && (
           <Table
-            heads={['Date', 'Customer', 'Message', 'Status', 'Note', '']}
+            heads={[{ label: 'Date', phone: 'sub' }, { label: 'Customer', phone: 'title' }, { label: 'Message', phone: 'sub' }, 'Status', { label: 'Note', phone: 'sub' }, '']}
             rows={log.map((m) => [
               fmtDate(m.date),
               <CustomerLink id={m.cust} />,
@@ -126,7 +126,7 @@ export function WhatsAppPage() {
         )}
         {tab === 'Opted out' && (
           <Table
-            heads={['Customer', 'Phone', '']}
+            heads={['Customer', { label: 'Phone', phone: 'sub' }, '']}
             rows={optedOut.map((c) => [
               <CustomerLink id={c.id} />,
               c.phone,

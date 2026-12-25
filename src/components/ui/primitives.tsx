@@ -1,6 +1,7 @@
 // Shared visual building blocks. Every screen uses these so spacing, colour and states match.
 
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { Icon, type IconName } from './Icon';
 
 // ---------- Button ----------
@@ -42,7 +43,7 @@ export function SubmitButton({ children, className = '', ...rest }: ButtonHTMLAt
     <button
       type="submit"
       {...rest}
-      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-[9px] border border-blue bg-blue px-4 font-semibold text-white hover:bg-blue-hover disabled:opacity-45 ${className}`}
+      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-[9px] border border-blue bg-blue px-4 font-semibold text-white hover:bg-blue-hover disabled:opacity-45 max-sm:w-full ${className}`}
     >
       {children}
     </button>
@@ -174,23 +175,28 @@ export function Card({ title, action, children, className = '', id }: {
 
 // ---------- Page header ----------
 
-export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
+/** On phones the title bar already names the screen, so the heading shows there only with `ownTitle` (a customer, a greeting). */
+export function PageHeader({ title, sub, actions, ownTitle }: { title: string; sub?: ReactNode; actions?: ReactNode; ownTitle?: boolean }) {
   return (
-    <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3">
-      <div className="min-w-[220px] flex-1">
-        <h1>{title}</h1>
-        {sub && <p className="text-mute">{sub}</p>}
+    <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 max-md:mb-4 max-md:gap-x-3">
+      {/* The large grow factor keeps one button beside the text; several buttons wrap and fill the next line. */}
+      <div className="min-w-[220px] flex-1 max-md:min-w-[150px] max-md:grow-[999]">
+        <h1 className={ownTitle ? 'max-md:text-[22px]' : 'max-md:sr-only'}>{title}</h1>
+        {sub && <p className="text-mute max-md:text-sm">{sub}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap gap-2 max-md:grow max-md:[&>*]:grow max-md:[&>a]:justify-center">{actions}</div>}
     </div>
   );
 }
 
 // ---------- KPI strip ----------
 
+export const KPI_CELL =
+  'block border-line bg-white px-4 py-4 max-md:py-3 md:px-[18px] max-md:[&:last-child:nth-child(odd)]:col-span-2 md:[&:not(:first-child)]:border-l';
+
 export function KpiStrip({ items }: { items: { label: string; value: ReactNode; note?: ReactNode; to?: string }[] }) {
   return (
-    <div className="mb-4 grid grid-cols-2 overflow-hidden rounded-2xl border border-line bg-white md:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]">
+    <div className="mb-4 grid grid-cols-2 overflow-hidden rounded-2xl border border-line bg-white max-md:gap-px max-md:bg-line md:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]">
       {items.map((k) => {
         const inner = (
           <>
@@ -200,15 +206,11 @@ export function KpiStrip({ items }: { items: { label: string; value: ReactNode; 
           </>
         );
         return k.to ? (
-          <a
-            key={k.label}
-            href={k.to}
-            className="block border-line px-4 py-4 hover:bg-blue2 md:px-[18px] [&:not(:nth-child(2n+1))]:border-l max-md:border-b max-md:[&:last-child:nth-child(odd)]:col-span-2 md:[&:not(:first-child)]:border-l"
-          >
+          <Link key={k.label} to={k.to} className={`${KPI_CELL} hover:bg-blue2 active:bg-blue2`}>
             {inner}
-          </a>
+          </Link>
         ) : (
-          <div key={k.label} className="border-line px-4 py-4 md:px-[18px] [&:not(:nth-child(2n+1))]:border-l max-md:border-b max-md:[&:last-child:nth-child(odd)]:col-span-2 md:[&:not(:first-child)]:border-l">
+          <div key={k.label} className={KPI_CELL}>
             {inner}
           </div>
         );
@@ -219,14 +221,26 @@ export function KpiStrip({ items }: { items: { label: string; value: ReactNode; 
 
 // ---------- Tabs and chips ----------
 
+/** On phones long rows of tabs and filters scroll sideways on one line; this keeps the chosen one in view. */
+function useStrip(value: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = ref.current;
+    const on = box?.querySelector<HTMLElement>('[aria-selected=true],[aria-pressed=true]');
+    if (box && on) box.scrollTo({ left: on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
+  }, [value]);
+  return ref;
+}
+
 export function Tabs<T extends string>({ value, options, onChange, label }: {
   value: T;
   options: readonly T[];
   onChange: (v: T) => void;
   label: string;
 }) {
+  const strip = useStrip(value);
   return (
-    <div role="tablist" aria-label={label} className="mb-4 flex gap-1 border-b border-line max-sm:flex-wrap max-sm:gap-2 max-sm:border-b-0 sm:overflow-x-auto">
+    <div ref={strip} role="tablist" aria-label={label} className="strip relative mb-4 flex gap-1 overflow-x-auto border-b border-line max-sm:gap-0">
       {options.map((o) => (
         <button
           key={o}
@@ -234,10 +248,10 @@ export function Tabs<T extends string>({ value, options, onChange, label }: {
           role="tab"
           aria-selected={value === o}
           onClick={() => onChange(o)}
-          className={`min-h-11 shrink-0 border-b-[3px] px-3.5 font-semibold max-sm:min-h-10 max-sm:rounded-full max-sm:border ${
+          className={`min-h-11 shrink-0 border-b-[3px] px-3.5 font-semibold whitespace-nowrap max-sm:px-3 ${
             value === o
-              ? 'border-blue text-blue max-sm:bg-blue max-sm:text-white'
-              : 'border-transparent text-mute hover:text-ink max-sm:border-line max-sm:bg-white'
+              ? 'border-blue text-blue'
+              : 'border-transparent text-mute hover:text-ink'
           }`}
         >
           {o}
@@ -247,23 +261,25 @@ export function Tabs<T extends string>({ value, options, onChange, label }: {
   );
 }
 
-export function Chips<T extends string>({ value, options, onChange, label, names }: {
+export function Chips<T extends string>({ value, options, onChange, label, names, className = '' }: {
   value: T;
   options: readonly T[];
   onChange: (v: T) => void;
   label: string;
   /** What to show for each option, when the value is an ID. */
   names?: (o: T) => string;
+  className?: string;
 }) {
+  const strip = useStrip(value);
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+    <div ref={strip} role="group" aria-label={label} className={`strip relative flex gap-1.5 max-sm:overflow-x-auto sm:flex-wrap ${className}`}>
       {options.map((o) => (
         <button
           key={o}
           type="button"
           aria-pressed={value === o}
           onClick={() => onChange(o)}
-          className={`min-h-10 rounded-full border px-3.5 text-sm font-semibold ${
+          className={`min-h-10 shrink-0 rounded-full border px-3.5 text-sm font-semibold whitespace-nowrap max-sm:min-h-9 ${
             value === o ? 'border-navy bg-navy text-white' : 'border-line bg-white hover:border-blue'
           }`}
         >
@@ -282,7 +298,7 @@ export function SearchBox({ value, onChange, placeholder }: {
   placeholder: string;
 }) {
   return (
-    <div className="relative min-w-[230px] flex-1">
+    <div className="relative min-w-[230px] flex-1 max-sm:min-w-[180px]">
       <Icon name="find" className="pointer-events-none absolute top-3 left-3 text-mute" />
       <input
         type="search"

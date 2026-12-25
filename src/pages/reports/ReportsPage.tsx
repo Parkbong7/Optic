@@ -258,6 +258,7 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
       body: (
         <Card title="Stock by item">
           <Table
+            phoneCols={5}
             heads={['Item', { label: 'Opening', right: true }, { label: 'Added', right: true }, { label: 'Sold', right: true }, { label: 'Adjusted', right: true }, { label: 'Closing', right: true }, { label: 'Value', right: true }, 'Status']}
             rows={rows.map((x) => [x[0], <span className="num">{x[1]}</span>, <span className="num">{x[2]}</span>, <span className="num">{x[3]}</span>, <span className="num">{x[4]}</span>, <span className="num">{x[5]}</span>, <span className="num">{inr(Number(x[6]))}</span>, <Status label={x[7]} />])}
           />
@@ -290,7 +291,8 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
       body: (
         <Card title="GST by HSN code and rate">
           <Table
-            heads={['HSN', 'Rate', { label: 'Qty', right: true }, { label: 'Taxable', right: true }, { label: 'CGST', right: true }, { label: 'SGST', right: true }, { label: 'Total GST', right: true }]}
+            phoneCols={3}
+            heads={['HSN', { label: 'Rate' }, { label: 'Qty', right: true }, { label: 'Taxable', right: true }, { label: 'CGST', right: true }, { label: 'SGST', right: true }, { label: 'Total GST', right: true }]}
             rows={rows.map((x) => [x.hsn, `${x.rate}%`, <span className="num">{x.qty}</span>, <span className="num">{inr(x.taxable, 2)}</span>, <span className="num">{inr(x.tax / 2, 2)}</span>, <span className="num">{inr(x.tax / 2, 2)}</span>, <span className="num">{inr(x.tax, 2)}</span>])}
             empty="Nothing in this period."
           />
@@ -324,7 +326,7 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
         </Card>
         <Card title="Customers with a balance">
           <Table
-            heads={['Customer', 'Phone', { label: 'Balance', right: true }]}
+            heads={['Customer', { label: 'Phone', phone: 'sub' }, { label: 'Balance', right: true }]}
             rows={owed.map((x) => [<CustomerLink id={x.c.id} />, x.c.phone, <span className="num">{inr(x.v)}</span>])}
             empty="Nothing in this period."
           />

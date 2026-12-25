@@ -48,6 +48,7 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader
+        ownTitle
         title={`Good ${greeting(new Date().getHours())}, ${user?.name ?? ''}`}
         sub={fmtDate(T)}
         actions={
