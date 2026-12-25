@@ -1,5 +1,5 @@
-// Sign-in screens. Live mode: an admin approves the device, staff sign in with email and password,
-// then unlock with the PIN an admin gave them. While they stay signed in, opening or locking the app only asks
+// Sign-in screens. Live mode: the super admin approves the device, staff sign in with email and password,
+// then unlock with the PIN they were given. While they stay signed in, opening or locking the app only asks
 // for the PIN. The demo keeps the name and 4-digit PIN screen.
 
 import shifaLogo from '../assets/shifa-opticals-logo.svg';
@@ -114,7 +114,7 @@ function DemoSignIn() {
     <Layout shop={s.company.name} logo={s.company.logo}>
       {!device?.approved ? (
         <Panel title="This device is waiting for approval">
-          <p className="text-mute">Ask an admin to approve this device in Settings, then sign in. Each shop computer or phone is approved once.</p>
+          <p className="text-mute">Contact your software provider to approve this device, then sign in. Each shop computer or phone is approved once.</p>
           <div className="mt-4 rounded-[9px] border border-dashed border-[#c3cfe4] bg-white p-3 text-sm text-mute">
             Demo only: the button below approves this browser so you can try the app. In the real system the server checks the device.
           </div>
@@ -178,8 +178,8 @@ function LiveSignIn() {
       {!error && opts?.status === 'pending' && (
         <Panel title="This device is waiting for approval">
           <p className="text-mute">
-            Ask an admin to open Settings → Devices on an approved device and approve the one with this code. Each shop computer or
-            phone is approved once.
+            Contact your software provider and give them this code. Each shop computer or phone is approved once, and this screen
+            opens by itself after that.
           </p>
           <p className="my-4 text-center font-mono text-3xl font-bold tracking-widest text-navy" aria-label={`Device code ${opts.code}`}>{opts.code}</p>
           <Button disabled={checking} onClick={() => void refresh()}>{checking ? <><Hourglass /> Checking…</> : 'Check again'}</Button>
@@ -206,7 +206,7 @@ const setupSchema = z
   .refine((v) => v.pin === v.pin2, { message: 'The two PINs are different.', path: ['pin2'] });
 type SetupValues = z.infer<typeof setupSchema>;
 
-/** First run on a new Firebase project: creates the admin and approves this device. */
+/** First run on a new Firebase project: creates the super admin and approves this device. */
 function SetupForm({ onAlreadySetUp }: { onAlreadySetUp: () => void }) {
   const navigate = useNavigate();
   const [serverError, setServerError] = useState('');
@@ -217,8 +217,8 @@ function SetupForm({ onAlreadySetUp }: { onAlreadySetUp: () => void }) {
   return (
     <Panel title="Set up your shop">
       <p className="mb-4 text-mute">
-        This is a new system. Enter the setup code you chose when the server was installed, and create the first admin. This
-        device is approved at the same time.
+        This is a new system. Enter the setup code you chose when the server was installed, and create the Super admin
+        account, which manages users, roles and devices. Add the shop's Admin afterwards in Settings → Users. This device is approved at the same time.
       </p>
       <form
         noValidate
@@ -328,7 +328,7 @@ function LockScreen({ session: { info, message } }: { session: Locked }) {
     if (info.device !== 'approved') {
       return (
         <Panel title="This device is waiting for approval">
-          <p className="text-mute">Ask an admin to approve the device with this code in Settings → Devices.</p>
+          <p className="text-mute">Contact your software provider and give them this code to approve the device.</p>
           <p className="my-4 text-center font-mono text-3xl font-bold tracking-widest text-navy">{info.code}</p>
           <Button onClick={() => void retrySession()}>Check again</Button>
           <InstallTip />
@@ -339,7 +339,7 @@ function LockScreen({ session: { info, message } }: { session: Locked }) {
     if (!info.hasPin) {
       return (
         <Panel title="No PIN yet">
-          <p className="mb-4 text-mute">Ask an admin to set your PIN in Settings → Users, then check again.</p>
+          <p className="mb-4 text-mute">Contact your software provider to set your PIN, then check again.</p>
           <Button variant="primary" onClick={() => void retrySession()}>Check again</Button>
         </Panel>
       );

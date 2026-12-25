@@ -123,6 +123,45 @@ describe('password, then PIN', () => {
   });
 });
 
+describe('super admin and shop admin', () => {
+  const BUYER = { email: 'buyer@example.com', password: 'buyer-pass-1' };
+  const base = `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents`;
+  const headers = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
+  const setRole = (id: string, role: string) =>
+    fetch(`${base}/users/${id}?updateMask.fieldPaths=role`, { method: 'PATCH', headers, body: JSON.stringify({ fields: { role: { stringValue: role } } }) });
+
+  it('the shop admin has Settings but not users, roles or devices', async () => {
+    await signIn(ADMIN);
+    await fn('unlock')({ deviceId: counter, pin: '2468' });
+    await fn('saveUser')({ name: 'Buyer', role: 'r1', active: true, ...BUYER, pin: '5555' });
+    const me = getAuth(app).currentUser!.uid;
+    // The last super admin cannot be demoted or switched off.
+    expect(await errCode(fn('saveUser')({ id: me, name: 'Meera', role: 'r1', active: true, email: ADMIN.email }))).toBe('functions/failed-precondition');
+    await signOut(getAuth(app));
+
+    await signIn(BUYER);
+    await fn('unlock')({ deviceId: counter, pin: '5555' });
+    expect(await errCode(updateDoc(doc(getFirestore(app), 'settings/company'), { phone: '1' }))).toBe('ok');
+    expect(await errCode(fn('saveUser')({ name: 'X', role: 'r3', active: true, email: 'x@example.com', password: 'xxxxxxxx1', pin: '1234' }))).toBe('functions/permission-denied');
+    expect(await errCode(fn('removeDevice')({ deviceId: phone }))).toBe('functions/permission-denied');
+    expect(await read(`devices/${phone}`)).toBe('permission-denied');
+    expect(await errCode(fn('claimSuperAdmin')({ setupCode: SETUP_CODE }))).toBe('functions/already-exists');
+    await signOut(getAuth(app));
+  });
+
+  it('in a shop from before, an admin with the setup code becomes super admin, once', async () => {
+    await signIn(ADMIN);
+    const me = getAuth(app).currentUser!.uid;
+    await setRole(me, 'r1');
+    await fetch(`${base}/roles/r0`, { method: 'DELETE', headers });
+    await fn('unlock')({ deviceId: counter, pin: '2468' });
+    expect(await errCode(fn('claimSuperAdmin')({ setupCode: 'guess' }))).toBe('functions/permission-denied');
+    expect(await fn('claimSuperAdmin')({ setupCode: SETUP_CODE })).toEqual({ ok: true });
+    expect(await read(`devices/${phone}`)).toBe('ok');
+    await signOut(getAuth(app));
+  });
+});
+
 describe('users from before email sign-in', () => {
   it('use name and PIN once to add an email, and then not again', async () => {
     await signIn(ADMIN);

@@ -1,7 +1,8 @@
 // Sign-in and users:
-// 1. An admin approves each shop computer or phone once.
+// 0. The super admin (the software owner) alone manages users, roles and devices. The shop's Admin asks them.
+// 1. The super admin approves each shop computer or phone once.
 // 2. Staff sign in with email and password (Firebase Authentication keeps the password hash).
-// 3. A personal PIN, set by an admin, then unlocks the app. The unlock is recorded on the server for that sign-in,
+// 3. A personal PIN, set by the super admin, then unlocks the app. The unlock is recorded on the server for that sign-in,
 //    and the database rules refuse everything until it is there. Five wrong PINs lock for 15 minutes.
 // PIN hashes live in `pins`, which the browser can never read (see firestore.rules).
 // Users made before email sign-in use name and PIN once, only to add their email and password.
@@ -10,10 +11,10 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
-import { requireAccess, requireSignedIn } from './access.js';
+import { requireAccess, requireSignedIn, requireSuperAdmin } from './access.js';
 import { BRANCH, COL, PIN_PEPPER, REGION, SETUP_CODE, db } from './config.js';
 import { audit } from './messages.js';
-import { ADMIN_ROLE, DEFAULT_ROLES, attempt, deviceCode, hashPin, isDeviceId, isPin, pinMatches, type PinRecord } from './pin.js';
+import { ADMIN_ROLE, DEFAULT_ROLES, SUPER_ROLE, attempt, deviceCode, hashPin, isDeviceId, isPin, pinMatches, type PinRecord } from './pin.js';
 
 const appCheck = process.env.ENFORCE_APP_CHECK === 'true';
 const opts = { region: REGION, enforceAppCheck: appCheck, maxInstances: 10 };
@@ -70,7 +71,7 @@ async function device(deviceId: string, deviceName: unknown) {
   if (!dev.exists) {
     const waiting = await devices().where('approved', '==', false).count().get();
     if (waiting.data().count >= MAX_PENDING_DEVICES) {
-      throw new HttpsError('resource-exhausted', 'Too many devices are waiting. Ask an admin to clear the list in Settings.');
+      throw new HttpsError('resource-exhausted', 'Too many devices are waiting. Contact your software provider.');
     }
     const name = typeof deviceName === 'string' ? deviceName.slice(0, 60) : 'New device';
     await ref.create({ name, approved: false, code: deviceCode(deviceId), requestedAt: Timestamp.now(), branchId: BRANCH });
@@ -245,7 +246,7 @@ export const lockApp = onCall(opts, async (req) => {
 /** A user from before email sign-in adds an email and password, right after name and PIN. */
 export const linkEmail = onCall(opts, async (req) => {
   const s = await requireSignedIn(req);
-  if (s.user.email || s.provider !== 'custom') throw new HttpsError('failed-precondition', 'This user already has an email. Ask an admin to change it.');
+  if (s.user.email || s.provider !== 'custom') throw new HttpsError('failed-precondition', 'This user already has an email. Contact your software provider to change it.');
   const email = emailOf(req.data?.email);
   const password = passwordOf(req.data?.password);
   await setAccount(s.uid, { email, password });
@@ -257,7 +258,7 @@ export const linkEmail = onCall(opts, async (req) => {
 /**
  * First-time setup, allowed only while there are no users. Needs the SETUP_CODE secret, so a
  * stranger who finds the address first cannot claim the shop. Creates the starting roles, the
- * admin, and approves the device it is run on.
+ * super admin, and approves the device it is run on. The super admin then adds the shop's Admin.
  */
 export const setupShop = onCall({ ...opts, secrets: [PIN_PEPPER, SETUP_CODE] }, async (req): Promise<{ ok: true }> => {
   const d = req.data ?? {};
@@ -281,7 +282,7 @@ export const setupShop = onCall({ ...opts, secrets: [PIN_PEPPER, SETUP_CODE] }, 
       if (!(await tx.get(users().limit(1))).empty) throw taken();
       const now = Timestamp.now();
       for (const r of DEFAULT_ROLES) tx.set(db.collection(COL.roles).doc(r.id), { name: r.name, perms: r.perms, branchId: BRANCH });
-      tx.set(adminRef, { name: adminName, email, role: ADMIN_ROLE, active: true, branchId: BRANCH, createdAt: now });
+      tx.set(adminRef, { name: adminName, email, role: SUPER_ROLE, active: true, branchId: BRANCH, createdAt: now });
       tx.set(pins().doc(adminRef.id), { ...hashPin(pin, PIN_PEPPER.value()), failed: 0, lockedUntil: null });
       tx.set(devices().doc(d.deviceId), { name: deviceName, approved: true, code: deviceCode(d.deviceId), requestedAt: now, approvedBy: adminName, branchId: BRANCH });
       tx.set(db.collection(COL.settings).doc('company'), { name: shop, branchId: BRANCH }, { merge: true });
@@ -295,9 +296,30 @@ export const setupShop = onCall({ ...opts, secrets: [PIN_PEPPER, SETUP_CODE] }, 
   return { ok: true };
 });
 
-/** Add or edit a user (Settings, Users). Only an admin sets PINs; they are hashed here. */
-export const saveUser = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): Promise<{ id: string }> => {
+/**
+ * For shops set up before the Super admin role existed: turns the calling Admin into the super
+ * admin. Needs the SETUP_CODE secret, and works only while there is no super admin.
+ */
+export const claimSuperAdmin = onCall({ ...opts, secrets: [SETUP_CODE] }, async (req): Promise<{ ok: true }> => {
   const caller = await requireAccess(req, 'setup', 2);
+  if (caller.role !== ADMIN_ROLE) throw new HttpsError('permission-denied', 'Your role cannot do this.');
+  if (typeof req.data?.setupCode !== 'string' || req.data.setupCode !== SETUP_CODE.value()) {
+    await audit(caller.name, 'Wrong setup code for Super admin', '');
+    throw new HttpsError('permission-denied', 'The setup code is wrong.');
+  }
+  await db.runTransaction(async (tx) => {
+    if (!(await tx.get(users().where('role', '==', SUPER_ROLE).limit(1))).empty) throw new HttpsError('already-exists', 'There is already a Super admin.');
+    const r = DEFAULT_ROLES.find((x) => x.id === SUPER_ROLE)!;
+    tx.set(db.collection(COL.roles).doc(SUPER_ROLE), { name: r.name, perms: r.perms, branchId: BRANCH });
+    tx.update(users().doc(caller.uid), { role: SUPER_ROLE, updatedAt: Timestamp.now() });
+  });
+  await audit(caller.name, 'Became Super admin', '');
+  return { ok: true };
+});
+
+/** Add or edit a user (Settings, Users). Only the super admin sets PINs; they are hashed here. */
+export const saveUser = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): Promise<{ id: string }> => {
+  const caller = await requireSuperAdmin(req);
   const d = req.data ?? {};
   const id = typeof d.id === 'string' && d.id ? d.id : null;
   const name = text(d.name, 'a name');
@@ -315,8 +337,8 @@ export const saveUser = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): 
     const others = all.docs.filter((u) => u.id !== ref.id);
     if (others.some((u) => String(u.get('name')).toLowerCase() === name.toLowerCase())) throw new HttpsError('already-exists', 'Another user has this name.');
     if (others.some((u) => u.get('email') === email)) throw new HttpsError('already-exists', 'Another user has this email.');
-    const admins = others.filter((u) => u.get('active') && u.get('role') === ADMIN_ROLE).length + (active && role === ADMIN_ROLE ? 1 : 0);
-    if (admins === 0) throw new HttpsError('failed-precondition', 'Keep at least one active Admin.');
+    const supers = others.filter((u) => u.get('active') && u.get('role') === SUPER_ROLE).length + (active && role === SUPER_ROLE ? 1 : 0);
+    if (supers === 0) throw new HttpsError('failed-precondition', 'Keep at least one active Super admin.');
     if (!oldPin.exists && !pin) throw new HttpsError('invalid-argument', 'Enter a PIN for this user.');
     return String(existing.get('email') ?? '');
   };
@@ -341,7 +363,7 @@ export const saveUser = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): 
 
 /** Remove a device from the list (Settings, Devices). Approving or blocking is a plain write the rules allow. */
 export const removeDevice = onCall(opts, async (req) => {
-  const caller = await requireAccess(req, 'setup', 2);
+  const caller = await requireSuperAdmin(req);
   const deviceId = req.data?.deviceId;
   if (!isDeviceId(deviceId)) throw new HttpsError('invalid-argument', 'Unknown device.');
   const ref = devices().doc(deviceId);

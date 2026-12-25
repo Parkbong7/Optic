@@ -3,6 +3,7 @@
 
 import { HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
 import { COL, db } from './config.js';
+import { SUPER_ROLE } from './pin.js';
 
 export type Module =
   | 'dashboard'
@@ -37,7 +38,7 @@ export async function requireSignedIn(req: CallableRequest): Promise<Session> {
   const uid = req.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Please sign in again.');
   const user = (await db.collection(COL.users).doc(uid).get()).data();
-  if (!user?.active) throw new HttpsError('unauthenticated', 'This user is switched off. Ask an admin.');
+  if (!user?.active) throw new HttpsError('unauthenticated', 'This user is switched off. Contact your software provider.');
   const token = req.auth!.token;
   return { uid, authTime: token.auth_time, provider: String(token.firebase?.sign_in_provider ?? ''), user };
 }
@@ -52,4 +53,11 @@ export async function requireAccess(req: CallableRequest, module: Module, level:
   const perms = (await db.collection(COL.roles).doc(String(user.role)).get()).get('perms') as Record<string, number> | undefined;
   if ((perms?.[module] ?? 0) < level) throw new HttpsError('permission-denied', 'Your role cannot do this.');
   return { uid, name: String(user.name ?? uid), role: String(user.role) };
+}
+
+/** Users and devices belong to the software owner, whatever a role's Settings access says. */
+export async function requireSuperAdmin(req: CallableRequest): Promise<Caller> {
+  const caller = await requireAccess(req, 'setup', 2);
+  if (caller.role !== SUPER_ROLE) throw new HttpsError('permission-denied', 'Only the Super admin can do this. Contact your software provider.');
+  return caller;
 }

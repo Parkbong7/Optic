@@ -1,7 +1,7 @@
 // Cloud Functions for the Optical CRM.
 
 // Phase 1: first-time setup, PIN sign-in, users and devices.
-export { loginOptions, pinLogin, sessionInfo, unlock, lockApp, linkEmail, setupShop, saveUser, removeDevice } from './auth.js';
+export { loginOptions, pinLogin, sessionInfo, unlock, lockApp, linkEmail, setupShop, claimSuperAdmin, saveUser, removeDevice } from './auth.js';
 
 // Phases 3 and 4: bills, stock, daily totals, repeating expenses and backup.
 export { createInvoice, collectPayment, cancelInvoice, createLensOrder } from './sales.js';

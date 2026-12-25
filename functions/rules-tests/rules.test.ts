@@ -38,6 +38,8 @@ beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
+    await setDoc(doc(db, 'roles/r0'), { name: 'Super admin', perms: ALL(2) });
+    await setDoc(doc(db, 'users/super'), { name: 'Software owner', role: 'r0', active: true });
     await setDoc(doc(db, 'roles/r1'), { name: 'Admin', perms: ALL(2) });
     await setDoc(doc(db, 'roles/r3'), { name: 'Billing staff', perms: { ...ALL(0), dashboard: 1, customers: 2, billing: 2, invoices: 2, whatsapp: 1 } });
     await setDoc(doc(db, 'roles/r5'), { name: 'Viewer', perms: { ...ALL(0), setup: 1, whatsapp: 2 } });
@@ -58,7 +60,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'settings/whatsapp'), { on: false, months: 6, lastRunDate: '2027-01-01' });
     await setDoc(doc(db, 'masters/lists'), { brands: ['Ray-Ban'] });
     const until = new Date(Date.now() + 3600_000);
-    for (const id of ['admin', 'staff', 'viewer', 'accountant', 'gone']) {
+    for (const id of ['super', 'admin', 'staff', 'viewer', 'accountant', 'gone']) {
       await setDoc(doc(db, `users/${id}`), { sessions: { [AUTH_TIME]: until } }, { merge: true });
     }
     await setDoc(doc(db, 'messages/m1'), { cust: 'c1', status: 'Sent' });
@@ -122,13 +124,22 @@ describe('users', () => {
 });
 
 describe('roles', () => {
-  it('admin can add a role and change its access', async () => {
-    await assertSucceeds(setDoc(doc(as('admin'), 'roles/r9'), { name: 'Helper', perms: ALL(0) }));
-    await assertSucceeds(updateDoc(doc(as('admin'), 'roles/r3'), { 'perms.reports': 1 }));
+  it('only the super admin can add a role and change its access', async () => {
+    await assertSucceeds(setDoc(doc(as('super'), 'roles/r9'), { name: 'Helper', perms: ALL(0) }));
+    await assertSucceeds(updateDoc(doc(as('super'), 'roles/r3'), { 'perms.reports': 1 }));
+    await assertFails(setDoc(doc(as('admin'), 'roles/r8'), { name: 'Helper', perms: ALL(0) }));
+    await assertFails(updateDoc(doc(as('admin'), 'roles/r3'), { 'perms.reports': 1 }));
   });
-  it('nobody can weaken the Admin role or delete a role', async () => {
-    await assertFails(updateDoc(doc(as('admin'), 'roles/r1'), { 'perms.setup': 0 }));
-    await assertFails(deleteDoc(doc(as('admin'), 'roles/r3')));
+  it('nobody can weaken the Super admin or Admin role or delete a role', async () => {
+    await assertFails(updateDoc(doc(as('super'), 'roles/r0'), { 'perms.setup': 0 }));
+    await assertFails(updateDoc(doc(as('super'), 'roles/r1'), { 'perms.setup': 0 }));
+    await assertFails(updateDoc(doc(as('admin'), 'roles/r0'), { 'perms.setup': 0 }));
+    await assertFails(deleteDoc(doc(as('super'), 'roles/r3')));
+  });
+  it('an admin cannot create the Super admin role or take it', async () => {
+    await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), 'roles/r0')));
+    await assertFails(setDoc(doc(as('admin'), 'roles/r0'), { name: 'Super admin', perms: ALL(2) }));
+    await assertFails(updateDoc(doc(as('admin'), 'users/admin'), { role: 'r0' }));
   });
   it('staff cannot give themselves more access', async () => {
     await assertFails(updateDoc(doc(as('staff'), 'roles/r3'), { 'perms.setup': 2 }));
@@ -157,20 +168,24 @@ describe('settings and masters', () => {
 });
 
 describe('devices', () => {
-  it('admin approves; a viewer sees but cannot approve; staff cannot see', async () => {
-    await assertSucceeds(updateDoc(doc(as('admin'), 'devices/d1'), { approved: true, approvedBy: 'Owner' }));
-    await assertSucceeds(getDoc(doc(as('viewer'), 'devices/d1')));
+  it('only the super admin sees and approves them; the shop admin cannot', async () => {
+    await assertSucceeds(getDocs(collection(as('super'), 'devices')));
+    await assertSucceeds(updateDoc(doc(as('super'), 'devices/d1'), { approved: true, approvedBy: 'Software owner' }));
+    await assertFails(getDoc(doc(as('admin'), 'devices/d1')));
+    await assertFails(updateDoc(doc(as('admin'), 'devices/d1'), { approved: false }));
+    await assertFails(getDoc(doc(as('viewer'), 'devices/d1')));
     await assertFails(updateDoc(doc(as('viewer'), 'devices/d1'), { approved: true }));
     await assertFails(getDoc(doc(as('staff'), 'devices/d1')));
   });
   it('a browser cannot register itself as approved', async () => {
-    await assertFails(setDoc(doc(as('admin'), 'devices/d2'), { name: 'Mine', approved: true }));
+    await assertFails(setDoc(doc(as('super'), 'devices/d2'), { name: 'Mine', approved: true }));
   });
-  it('admin names a device; the name is short text; a viewer cannot rename', async () => {
-    await assertSucceeds(updateDoc(doc(as('admin'), 'devices/d1'), { label: 'Counter PC' }));
-    await assertSucceeds(updateDoc(doc(as('admin'), 'devices/d1'), { approved: true, label: 'Billing desk', approvedBy: 'Owner' }));
-    await assertFails(updateDoc(doc(as('admin'), 'devices/d1'), { label: 'x'.repeat(41) }));
-    await assertFails(updateDoc(doc(as('admin'), 'devices/d1'), { label: 5 }));
+  it('super admin names a device; the name is short text; others cannot rename', async () => {
+    await assertSucceeds(updateDoc(doc(as('super'), 'devices/d1'), { label: 'Counter PC' }));
+    await assertFails(updateDoc(doc(as('admin'), 'devices/d1'), { label: 'Mine' }));
+    await assertSucceeds(updateDoc(doc(as('super'), 'devices/d1'), { approved: true, label: 'Billing desk', approvedBy: 'Owner' }));
+    await assertFails(updateDoc(doc(as('super'), 'devices/d1'), { label: 'x'.repeat(41) }));
+    await assertFails(updateDoc(doc(as('super'), 'devices/d1'), { label: 5 }));
     await assertFails(updateDoc(doc(as('viewer'), 'devices/d1'), { label: 'Mine' }));
   });
 });

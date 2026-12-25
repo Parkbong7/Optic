@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { Field, FieldGrid, FormModal, Input, Select, Textarea, useToast } from '../../components/ui/forms';
 import { Button } from '../../components/ui/primitives';
 import { getState, saveExam, useDb } from '../../data/store';
+import { ROLE_IDS } from '../../data/seed';
 import { examsOf, latestExam, nextDue } from '../../lib/domain';
 import { fmtDate, today } from '../../lib/format';
 import { useAccess } from '../../hooks/useAccess';
@@ -129,7 +130,7 @@ export function CheckupFormModal({ open, onClose, customerId }: { open: boolean;
         </Field>
         <Field label="Checked by" error={errors.by?.message}>
           <Select {...register('by')}>
-            {s.users.filter((u) => u.active).map((u) => (
+            {s.users.filter((u) => u.active && (u.role !== ROLE_IDS.superAdmin || u.id === user?.id)).map((u) => (
               <option key={u.id} value={u.name}>{u.name}</option>
             ))}
           </Select>

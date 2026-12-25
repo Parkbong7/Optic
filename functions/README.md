@@ -4,13 +4,17 @@
 
 | Function | Kind | What it does |
 | --- | --- | --- |
-| `setupShop` | Callable, no sign-in | Only while there are no users, and only with the `SETUP_CODE` secret: creates the 4 starting roles, the first admin, and approves the device it runs on. |
+| `setupShop` | Callable, no sign-in | Only while there are no users, and only with the `SETUP_CODE` secret: creates the 5 starting roles, the Super admin (the software owner), and approves the device it runs on. |
+| `claimSuperAdmin` | Callable, Admin | For shops set up before the Super admin role: with the `SETUP_CODE`, turns the calling Admin into the Super admin. Works only while there is none. |
 | `loginOptions` | Callable, no sign-in | Registers an unknown device as waiting; lists, for an approved device, only users who have no email yet. |
 | `pinLogin` | Callable, no sign-in | One time only, for users without an email: name and PIN, then `linkEmail`. |
 | `linkEmail`, `sessionInfo` | Callable | Adds the email and password; what the lock screen shows. |
 | `unlock`, `lockApp` | Callable | After the password, the PIN unlocks that sign-in on the server (12 hours at most). 5 wrong PINs lock for 15 minutes. Rules and functions refuse a locked sign-in. |
-| `saveUser` | Callable, Settings edit | Adds or edits a user with a unique email; keeps at least one active admin. Only an admin sets email, password and PIN. |
-| `removeDevice` | Callable, Settings edit | Clears a waiting or old device from the list. |
+| `saveUser` | Callable, Super admin | Adds or edits a user with a unique email; keeps at least one active Super admin. Only the Super admin sets email, password and PIN. |
+| `removeDevice` | Callable, Super admin | Clears a waiting or old device from the list. |
+
+Users, roles and devices belong to the **Super admin** (role `r0`). The shop's **Admin** (role `r1`, the buyer) has every
+other screen and setting, and asks the Super admin for new users and device approval.
 
 PIN hashes and lock counters live in `pins`, which no browser can read. Database rules
 ([../firestore.rules](../firestore.rules)) read the caller's `users` and `roles` documents on every request,

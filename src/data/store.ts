@@ -103,7 +103,13 @@ function load(): DbState {
       const parsed = JSON.parse(raw) as DbState;
       if (parsed?.customers && parsed?.roles) {
         // Saved before the pickup and bill templates existed: fill in the new settings.
-        parsed.wa = { ...seedState(device(), 'This browser').wa, ...parsed.wa };
+        const seed = seedState(device(), 'This browser');
+        parsed.wa = { ...seed.wa, ...parsed.wa };
+        // Saved before the Super admin role existed: add the role and its sample person.
+        if (!parsed.roles.some((r) => r.id === ROLE_IDS.superAdmin)) {
+          parsed.roles.unshift(...seed.roles.filter((r) => r.id === ROLE_IDS.superAdmin));
+          parsed.users.push(...seed.users.filter((u) => u.role === ROLE_IDS.superAdmin).map((u) => ({ ...u, id: 'u-super' })));
+        }
         return parsed;
       }
     }
@@ -347,7 +353,7 @@ export function logout(): void {
   listeners.forEach((fn) => fn());
 }
 
-/** Demo only: approves this browser. In the real app an admin approves it on the server. */
+/** Demo only: approves this browser. In the real app the super admin approves it on the server. */
 export function approveThisDeviceDemo(): void {
   commit(
     (d) => {
@@ -1157,8 +1163,8 @@ export async function saveUser(input: UserInput, id?: string): Promise<string | 
 function checkUser(input: UserInput, id?: string): string | null {
   const name = input.name.trim();
   if (!name) return 'Enter a name.';
-  const activeAdmins = state.users.filter((x) => x.id !== id && x.active && x.role === ROLE_IDS.admin).length + (input.active && input.role === ROLE_IDS.admin ? 1 : 0);
-  if (activeAdmins === 0) return 'Keep at least one active Admin.';
+  const supers = state.users.filter((x) => x.id !== id && x.active && x.role === ROLE_IDS.superAdmin).length + (input.active && input.role === ROLE_IDS.superAdmin ? 1 : 0);
+  if (supers === 0) return 'Keep at least one active Super admin.';
   if (state.users.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) return 'Another user has this name.';
   if (LIVE) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email?.trim() ?? '')) return 'Enter a valid email address.';
@@ -1218,16 +1224,19 @@ export function saveRole(name: string): SaveResult {
   return { id };
 }
 
+/** Super admin and Admin always have full access. */
+export const isFixedRole = (id: string | undefined): boolean => id === ROLE_IDS.superAdmin || id === ROLE_IDS.admin;
+
 export function setRolePerm(roleId: string, module: ModuleKey, level: Level): void {
   commit(
     (d) => {
       const r = d.roles.find((x) => x.id === roleId);
-      if (r && r.id !== ROLE_IDS.admin) r.perms[module] = level;
+      if (r && !isFixedRole(r.id)) r.perms[module] = level;
     },
     { action: 'Access changed', record: `${state.roles.find((r) => r.id === roleId)?.name ?? ''}: ${module}` },
   );
   const changed = state.roles.find((r) => r.id === roleId);
-  if (changed && changed.id !== ROLE_IDS.admin) toLive((m) => m.setRolePerms(changed));
+  if (changed && !isFixedRole(changed.id)) toLive((m) => m.setRolePerms(changed));
 }
 
 /** First-time setup of a new shop (live mode only). */
@@ -1242,6 +1251,9 @@ export async function setupShop(input: { setupCode: string; shopName: string; ad
     return m.errorText(e);
   }
 }
+
+/** For a shop set up before the Super admin role: the software owner, signed in as Admin, takes the role. */
+export const claimSuperAdmin = (setupCode: string) => step((m) => m.claimSuperAdmin(setupCode));
 
 /** Sign-in screen data from the server (live mode only). */
 export async function loginOptions() {

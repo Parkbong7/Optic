@@ -83,7 +83,7 @@ export function deviceId(): string {
   return id;
 }
 
-/** "Windows · Chrome", shown to the admin who approves the device. */
+/** "Windows · Chrome", shown to the super admin who approves the device. */
 export function deviceName(): string {
   const ua = navigator.userAgent;
   const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone or iPad' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Device';
@@ -103,7 +103,7 @@ const call = <I, O>(name: string) => httpsCallable<I, O>(functions, name);
 const AUTH_ERRORS: Record<string, string> = {
   'auth/invalid-credential': 'Wrong email or password.',
   'auth/invalid-email': 'Enter a valid email address.',
-  'auth/user-disabled': 'This account is switched off. Ask an admin.',
+  'auth/user-disabled': 'This account is switched off. Contact your software provider.',
   'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
   'auth/network-request-failed': 'No connection to the server. Check the internet and try again.',
   'auth/operation-not-allowed': 'Email sign-in is not switched on yet (Firebase console, Authentication, Sign-in method).',
@@ -287,6 +287,12 @@ export async function saveUser(input: { name: string; role: string; active: bool
   await call('saveUser')({ name, role, active, email, password: password || null, pin: pin || null, id: id ?? null });
 }
 
+/** Turns the signed-in Admin into the super admin, then reloads the data that role may see. */
+export async function claimSuperAdmin(setupCode: string): Promise<void> {
+  await call('claimSuperAdmin')({ setupCode });
+  startData();
+}
+
 export async function removeDevice(id: string): Promise<void> {
   await call('removeDevice')({ deviceId: id });
 }
@@ -451,7 +457,7 @@ export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'mast
     // Users and roles decide everything else. Losing them means the app was locked (perhaps in
     // another tab) or the user was switched off; lock() finds out which.
     const core = () => void lock();
-    // Devices and the audit log are admin-only; a refusal for other roles is expected.
+    // Devices are for the super admin and the audit log for admins; a refusal for other roles is expected.
     const quiet = () => undefined;
 
     subs.push(

@@ -22,6 +22,8 @@ import {
   saveUser,
   saveWa,
   deviceTitle,
+  claimSuperAdmin,
+  isFixedRole,
   renameDevice,
   setDeviceApproved,
   setRolePerm,
@@ -36,18 +38,21 @@ import type { DbState, Device, Level, ModuleKey } from '../../types';
 const TABS = ['Company', 'GST and billing', 'WhatsApp', 'Masters', 'Users', 'Roles', 'Devices', 'Audit log'] as const;
 type TabName = (typeof TABS)[number];
 
+/** Only the software owner sees these. The shop's Admin asks them for new users and device approval. */
+const SUPER_TABS: readonly TabName[] = ['Users', 'Roles', 'Devices'];
+
 export function SettingsPage() {
-  const { can } = useAccess();
+  const { can, superAdmin } = useAccess();
   const [tab, setTab] = useState<TabName>('Company');
   const admin = can('setup', 2);
-  const visible = TABS.filter((t) => (t === 'Devices' || t === 'Audit log' ? admin : true));
+  const visible = TABS.filter((t) => (SUPER_TABS.includes(t) ? superAdmin : t === 'Audit log' ? admin : true));
   const current: TabName = visible.includes(tab) ? tab : 'Company';
 
   return (
     <>
       <PageHeader
         title="Settings"
-        sub="Company, masters, users and roles"
+        sub={superAdmin ? 'Company, masters, users, roles and devices' : 'Company, billing, WhatsApp and masters'}
         actions={
           admin && !isLive && <ResetButton />
         }
@@ -61,6 +66,49 @@ export function SettingsPage() {
       {current === 'Roles' && <RolesTab />}
       {current === 'Devices' && <DevicesTab />}
       {current === 'Audit log' && <AuditTab />}
+      {!superAdmin && <p className="mt-4 text-sm text-mute">To add a user, change access or approve a device, contact your software provider.</p>}
+      {!superAdmin && <ClaimSuperAdmin />}
+    </>
+  );
+}
+
+/** Shown once, to the Admin of a shop set up before the Super admin role existed. */
+function ClaimSuperAdmin() {
+  const { s, user } = useAccess();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!isLive || user?.role !== ROLE_IDS.admin || s.roles.some((r) => r.id === ROLE_IDS.superAdmin)) return null;
+  return (
+    <>
+      <TextButton className="mt-1 text-sm" onClick={() => { setCode(''); setError(''); setOpen(true); }}>Software owner? Become Super admin</TextButton>
+      <FormModal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Become Super admin"
+        submitLabel={busy ? 'Checking…' : 'Become Super admin'}
+        error={error}
+        onSubmit={() => {
+          if (busy) return;
+          if (!code.trim()) return setError('Enter the setup code.');
+          setBusy(true);
+          void claimSuperAdmin(code.trim()).then((err) => {
+            setBusy(false);
+            if (err) return setError(err);
+            setOpen(false);
+            toast.show('You are now the Super admin');
+          });
+        }}
+      >
+        <p className="mb-3 text-mute">
+          For the software owner only. Your account becomes the Super admin, the only one who manages users, roles and devices.
+        </p>
+        <Field label="Setup code" hint="The code chosen when the server was installed.">
+          <Input type="password" autoComplete="off" value={code} onChange={(e) => { setCode(e.target.value); setError(''); }} />
+        </Field>
+      </FormModal>
     </>
   );
 }
@@ -451,7 +499,7 @@ function UsersTab() {
     >
       <p className="mb-2 text-mute">
         {isLive
-          ? 'Staff sign in once with email and password, then unlock with their PIN. Only an admin sets these.'
+          ? 'Staff sign in once with email and password, then unlock with their PIN. Only you, the Super admin, set these.'
           : 'Staff sign in with their name and a 4-digit PIN. No email or password is needed.'}
       </p>
       <Table
@@ -544,7 +592,7 @@ function RolesTab() {
   const [roleId, setRoleId] = useState<string>(ROLE_IDS.billing);
   const [adding, setAdding] = useState(false);
   const role = s.roles.find((r) => r.id === roleId) ?? s.roles[0];
-  const isAdmin = role?.id === ROLE_IDS.admin;
+  const fixed = isFixedRole(role?.id);
   return (
     <Card
       title="What each role can do"
@@ -555,7 +603,7 @@ function RolesTab() {
       </div>
       <p className="mb-3 text-mute">
         {role ? s.roles.find((r) => r.id === role.id)?.name : ''}
-        {isAdmin ? '. Admin always has full access.' : ''}
+        {role?.id === ROLE_IDS.superAdmin ? ' always has full access, and alone manages users, roles and devices.' : fixed ? ' always has full access, except users, roles and devices.' : ''}
       </p>
       <Table
         heads={['Module', 'Access']}
@@ -564,7 +612,7 @@ function RolesTab() {
           <Select
             aria-label={`${m.label} access`}
             className="max-w-[200px]"
-            disabled={isAdmin || !edit}
+            disabled={fixed || !edit}
             value={role?.perms[m.key] ?? 0}
             onChange={(e) => {
               setRolePerm(role!.id, m.key as ModuleKey, Number(e.target.value) as Level);
@@ -622,7 +670,7 @@ function DevicesTab() {
   const [naming, setNaming] = useState<{ device: Device; mode: 'approve' | 'rename' } | null>(null);
   return (
     <Card title="Devices">
-      <p className="mb-2 text-mute">Each shop computer or phone is approved once by an admin. Staff can sign in only on approved devices (PDF p.3).</p>
+      <p className="mb-2 text-mute">Each shop computer or phone is approved once by you, the Super admin. Staff can sign in only on approved devices (PDF p.3).</p>
       {isLive && <p className="mb-2 text-mute">A waiting device shows a code on its sign-in screen. Approve only the device whose code you can see.</p>}
       <p className="mb-3 rounded-[9px] bg-blue2 px-3 py-2 text-sm text-ink">
         <b>Tip:</b> install the app on each computer and phone (<b>Install app</b> on the sign-in screen or in the menu) and always open

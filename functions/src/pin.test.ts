@@ -55,6 +55,6 @@ describe('devices and roles', () => {
   it('starts with an admin role that has full access', () => {
     const admin = DEFAULT_ROLES.find((r) => r.id === ADMIN_ROLE);
     expect(Object.values(admin?.perms ?? {}).every((v) => v === 2)).toBe(true);
-    expect(DEFAULT_ROLES).toHaveLength(4);
+    expect(DEFAULT_ROLES).toHaveLength(5);
   });
 });

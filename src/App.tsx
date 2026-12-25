@@ -51,7 +51,7 @@ function Guard({ module, level = 1, children }: { module: ModuleKey; level?: Lev
     return (
       <div className="mx-auto max-w-md py-16 text-center">
         <h1 className="mb-2">You don't have access to this screen</h1>
-        <p className="mb-5 text-mute">Ask an admin to change your role in Settings → Roles.</p>
+        <p className="mb-5 text-mute">Contact your software provider to change your access.</p>
         {first && (
           <Link to={first.path}>
             <Button variant="primary">Go to {first.label}</Button>

@@ -17,7 +17,7 @@ import {
 
 const ALL = (v: Level) => Object.fromEntries(MODULE_KEYS.map((k) => [k, v])) as Record<(typeof MODULE_KEYS)[number], Level>;
 
-export const ROLE_IDS = { admin: 'r1', optometrist: 'r2', billing: 'r3', accountant: 'r4' } as const;
+export const ROLE_IDS = { superAdmin: 'r0', admin: 'r1', optometrist: 'r2', billing: 'r3', accountant: 'r4' } as const;
 
 export function seedState(deviceId: string, deviceName: string): DbState {
   let rngState = 20261;
@@ -32,6 +32,7 @@ export function seedState(deviceId: string, deviceName: string): DbState {
   const T = today();
 
   const roles: Role[] = [
+    { id: ROLE_IDS.superAdmin, name: 'Super admin', perms: ALL(2) },
     { id: ROLE_IDS.admin, name: 'Admin', perms: ALL(2) },
     {
       id: ROLE_IDS.optometrist,
@@ -106,6 +107,7 @@ export function seedState(deviceId: string, deviceName: string): DbState {
       ['Dr. Meera', ROLE_IDS.optometrist],
       ['Karthik', ROLE_IDS.billing],
       ['Priya', ROLE_IDS.accountant],
+      ['Software Owner', ROLE_IDS.superAdmin],
     ].map(([name, role], i) => ({ id: 'u' + (i + 1), name: String(name), role: String(role), pin: '1234', active: true, failed: 0, lockedUntil: null })),
     devices: [
       { id: deviceId, name: deviceName, approved: true },

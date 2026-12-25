@@ -52,10 +52,12 @@ export function attempt(rec: Pick<PinRecord, 'failed' | 'lockedUntil'>, matches:
 /** Device IDs are random 32-character hex strings made by the browser, so they cannot be guessed. */
 export const isDeviceId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
 
-/** Short code shown on a waiting device, so the admin can tell which one to approve. */
+/** Short code shown on a waiting device, so the super admin can tell which one to approve. */
 export const deviceCode = (id: string): string => id.slice(0, 4).toUpperCase() + '-' + id.slice(4, 8).toUpperCase();
 
-/** Role IDs created at setup. The admin role always keeps full access. */
+/** The software owner's role: the only one that manages users, roles and devices. firestore.rules uses the same ID. */
+export const SUPER_ROLE = 'r0';
+/** The shop owner's role. It always keeps full access to every module. */
 export const ADMIN_ROLE = 'r1';
 
 const MODULES = ['dashboard', 'customers', 'appointments', 'billing', 'invoices', 'orders', 'inventory', 'expenses', 'whatsapp', 'reports', 'setup'] as const;
@@ -64,6 +66,7 @@ const all = (v: 0 | 1 | 2) => Object.fromEntries(MODULES.map((m) => [m, v])) as 
 
 /** Starting roles, the same as the demo (PDF p.2: view or edit access per module). */
 export const DEFAULT_ROLES: { id: string; name: string; perms: Perms }[] = [
+  { id: SUPER_ROLE, name: 'Super admin', perms: all(2) },
   { id: ADMIN_ROLE, name: 'Admin', perms: all(2) },
   { id: 'r2', name: 'Optometrist', perms: { ...all(0), dashboard: 1, customers: 2, appointments: 2, orders: 1 } },
   {
