@@ -108,26 +108,47 @@
   }
 }
 
-/* Print: only the bill preview prints (reference: print rules). */
+/* Print: only the bill prints. InvoiceModal puts a copy (.print-root) directly under <body>. */
+.print-root {
+  display: none;
+}
+@page {
+  size: A4;
+  margin: 10mm;
+}
+@page thermal {
+  size: 80mm 297mm;
+  margin: 2mm;
+}
 @media print {
-  body * {
-    visibility: hidden;
+  html,
+  body {
+    height: auto;
+    background: #fff;
   }
-  .print-area,
-  .print-area * {
-    visibility: visible;
-  }
-  .print-area {
-    position: absolute;
-    inset: 0 auto auto 0;
-    width: 100%;
-    padding: 0;
-  }
-  .print-area[data-layout='thermal'] {
-    width: 80mm;
-  }
-  .no-print {
+  body:has(> .print-root) > :not(.print-root) {
     display: none !important;
+  }
+  .print-root {
+    display: block;
+  }
+  .print-root[data-layout='thermal'] {
+    page: thermal;
+  }
+  .invoice {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  /* A usual bill fits on one page. */
+  .print-root[data-layout='a4'] .invoice {
+    zoom: 0.88;
+  }
+  .print-root[data-layout='a4'] .invoice > div {
+    padding-inline: 0;
+  }
+  .invoice tr,
+  .invoice .keep {
+    break-inside: avoid;
   }
 }
 

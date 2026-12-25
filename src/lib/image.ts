@@ -29,3 +29,27 @@ export async function logoDataUrl(file: File): Promise<string> {
     URL.revokeObjectURL(src);
   }
 }
+
+/** The logo as a JPG on white, for a PDF. Null when there is none or it cannot be read: the bill then goes without it. */
+export async function logoJpeg(url: string): Promise<{ bytes: Uint8Array; width: number; height: number } | null> {
+  if (!url) return null;
+  try {
+    const img = new Image();
+    // Logos saved before they were kept in the settings are files on another address.
+    if (!url.startsWith('data:')) img.crossOrigin = 'anonymous';
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    const width = (canvas.width = Math.max(1, Math.round(img.naturalWidth * k)));
+    const height = (canvas.height = Math.max(1, Math.round(img.naturalHeight * k)));
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    const data = atob(canvas.toDataURL('image/jpeg', 0.92).split(',')[1]!);
+    return { bytes: Uint8Array.from(data, (c) => c.charCodeAt(0)), width, height };
+  } catch {
+    return null;
+  }
+}

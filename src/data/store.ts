@@ -702,16 +702,36 @@ export async function cancelInvoice(invoiceId: string, reason: string): Promise<
   return null;
 }
 
+async function billPdf(inv: Invoice): Promise<Uint8Array> {
+  const [{ invoicePdf }, { logoJpeg }] = await Promise.all([import('../lib/invoicePdf'), import('../lib/image')]);
+  return invoicePdf(inv, state.company, state.customers.find((x) => x.id === inv.cust), state.orders, await logoJpeg(state.company.logo));
+}
+
+/** Saves the bill as a PDF file on this device. Returns an error message, or null. */
+export async function downloadInvoicePdf(invoiceId: string): Promise<string | null> {
+  const inv = state.invoices.find((x) => x.id === invoiceId);
+  if (!inv) return 'Bill not found.';
+  try {
+    const url = URL.createObjectURL(new Blob([(await billPdf(inv)) as BlobPart], { type: 'application/pdf' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${inv.no.replace(/[^\w-]+/g, '-')}.pdf`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return null;
+  } catch {
+    return 'The PDF could not be made. Try again.';
+  }
+}
+
 /** Sends a bill on WhatsApp. Live: as a PDF through the server. Demo: only logged. Returns a message for the screen. */
 export async function queueInvoiceMessage(invoiceId: string): Promise<string> {
   if (liveModule) {
     const inv = state.invoices.find((x) => x.id === invoiceId);
     if (!inv) return 'Bill not found.';
-    const c = state.customers.find((x) => x.id === inv.cust);
     const m = await liveModule;
     try {
-      const { invoicePdf } = await import('../lib/invoicePdf');
-      const result = await m.sendBill(invoiceId, invoicePdf(inv, state.company, c));
+      const result = await m.sendBill(invoiceId, await billPdf(inv));
       return result === 'sent' ? 'Bill sent on WhatsApp.' : 'WhatsApp did not accept the bill. See the message log.';
     } catch (e) {
       return m.errorText(e);

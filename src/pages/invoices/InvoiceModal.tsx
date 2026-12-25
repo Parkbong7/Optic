@@ -2,16 +2,17 @@
 // cancel with a reason, and queue for WhatsApp. Shared by Billing, Invoices and customer profiles.
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Button, Chips, Status } from '../../components/ui/primitives';
-import { Field, FieldGrid, FormModal, Input, Modal, Select, Table, Textarea, useToast } from '../../components/ui/forms';
-import { cancelInvoice, collectPayment, queueInvoiceMessage, useDb } from '../../data/store';
+import { InvoiceA4, InvoiceReceipt } from '../../components/InvoiceDocument';
+import { Button, Chips } from '../../components/ui/primitives';
+import { Field, FieldGrid, FormModal, Input, Modal, Select, Textarea, useToast } from '../../components/ui/forms';
+import { cancelInvoice, collectPayment, downloadInvoicePdf, queueInvoiceMessage, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
-import { balance, invoiceStatus, paid } from '../../lib/billing';
-import { fmtDate, inr } from '../../lib/format';
-import { groupSum } from '../../lib/util';
+import { balance } from '../../lib/billing';
+import { invoiceView } from '../../lib/invoiceView';
 
 type Layout = 'A4' | 'Thermal';
 
@@ -34,13 +35,9 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
 
   if (!inv) return <Modal open={false} onClose={onClose} title="Bill">{null}</Modal>;
 
-  const rates = groupSum(
-    inv.lines.filter((l) => l.tax),
-    (l) => String(l.rate),
-    (l) => l.tax,
-  ).sort((a, b) => Number(a[0]) - Number(b[0]));
   const b = balance(inv);
-  const status = invoiceStatus(inv);
+  const v = invoiceView(inv, s.company, cust, s.orders);
+  const bill = layout === 'Thermal' ? <InvoiceReceipt v={v} company={s.company} /> : <InvoiceA4 v={v} company={s.company} />;
 
   return (
     <>
@@ -51,7 +48,7 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
         title={`${inv.gst ? 'Tax invoice' : 'Bill'} ${inv.no}`}
         footer={
           <>
-            <div className="no-print mr-auto flex items-center gap-2">
+            <div className="mr-auto flex items-center gap-2">
               <span className="text-sm text-mute">Print as</span>
               <Chips value={layout} options={['A4', 'Thermal'] as const} onChange={setLayout} label="Print layout" />
             </div>
@@ -72,87 +69,23 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
                 Send on WhatsApp
               </Button>
             )}
+            <Button onClick={() => void downloadInvoicePdf(inv.id).then((err) => err && toast.show(err))}>Download PDF</Button>
             <Button onClick={() => window.print()}>Print</Button>
             <Button variant="primary" onClick={onClose}>Done</Button>
           </>
         }
       >
-        <div className={`print-area mx-auto ${layout === 'Thermal' ? 'max-w-[300px]' : ''}`} data-layout={layout === 'Thermal' ? 'thermal' : 'a4'}>
-          <div className="mb-3.5 flex flex-wrap justify-between gap-3.5">
-            <div>
-              {s.company.logo && <img src={s.company.logo} alt="" className="mb-1.5 h-[46px] object-contain" />}
-              <h2 className="text-lg">{s.company.name}</h2>
-              <p className="text-sm text-mute">
-                {s.company.address}
-                <br />
-                {s.company.phone}
-                {inv.gst && (
-                  <>
-                    <br />GSTIN {s.company.gstin}
-                  </>
-                )}
-              </p>
-            </div>
-            <div className="text-sm">
-              <p>
-                <b>{inv.gst ? 'Tax invoice' : 'Bill without GST'}</b>
-                <br />
-                <span className="num">{inv.no}</span>
-                <br />
-                {fmtDate(inv.date)}
-                <br />
-                <Status label={status} />
-                {inv.cancelled && inv.why && <><br /><span className="text-bad">Reason: {inv.why}</span></>}
-              </p>
-            </div>
-          </div>
-          <p className="mb-2.5 text-sm">
-            <b>Bill to:</b> {cust?.name ?? 'Walk-in customer'}
-            {cust ? `, ${cust.phone}` : ''}
-          </p>
-
-          <Table
-            heads={['Item', ...(inv.gst ? ['HSN'] : []), { label: 'Qty', right: true }, { label: 'Price', right: true }, ...(inv.gst ? [{ label: 'Taxable', right: true }, { label: 'GST', right: true }] : []), { label: 'Amount', right: true }]}
-            rows={inv.lines.map((l) => [
-              l.name,
-              ...(inv.gst ? [l.hsn] : []),
-              l.qty,
-              inr(l.price, 2),
-              ...(inv.gst ? [inr(l.taxable, 2), `${l.rate}%`] : []),
-              inr(l.taxable + l.tax, 2),
-            ])}
-          />
-
-          <div className="num ml-auto mt-3 grid max-w-[320px] gap-1 text-sm">
-            {inv.disc > 0 && <Row label="Discount (included above)" value={inr(inv.disc, 2)} />}
-            {inv.gst && <Row label="Taxable value" value={inr(inv.taxable, 2)} />}
-            {rates.map(([r, t]) => (
-              <span key={r} className="contents">
-                <Row label={`CGST ${Number(r) / 2}%`} value={inr(t / 2, 2)} />
-                <Row label={`SGST ${Number(r) / 2}%`} value={inr(t / 2, 2)} />
-              </span>
-            ))}
-            {inv.round !== 0 && <Row label="Round off" value={inr(inv.round, 2)} />}
-            <div className="flex justify-between border-t border-line pt-2 text-lg font-bold"><span>Total</span><span>{inr(inv.total)}</span></div>
-            <Row label="Paid" value={inr(paid(inv))} />
-            {b > 0 && <Row label="Balance" value={inr(b)} strong />}
-          </div>
-          <p className="mt-4 text-sm text-mute">{s.company.terms}</p>
+        <div className="-m-5 overflow-x-auto bg-wash p-4">
+          <div className={`mx-auto shadow-[0_2px_16px_#0a1d4722] ${layout === 'Thermal' ? 'w-[300px]' : 'min-w-[720px]'}`}>{bill}</div>
         </div>
       </Modal>
+
+      {/* The printed copy sits outside the app, so long bills flow over pages and nothing else prints. */}
+      {createPortal(<div className="print-root" data-layout={layout === 'Thermal' ? 'thermal' : 'a4'}>{bill}</div>, document.body)}
 
       <CollectModal open={collecting} balanceDue={b} invoiceNo={inv.no} onClose={() => setCollecting(false)} onSaved={() => toast.show('Payment saved')} invoiceId={inv.id} />
       <CancelModal open={cancelling} invoiceNo={inv.no} onClose={() => setCancelling(false)} invoiceId={inv.id} onDone={onClose} />
     </>
-  );
-}
-
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <div className={`flex justify-between gap-2.5 ${strong ? 'font-bold' : ''}`}>
-      <span>{label}</span>
-      <span>{value}</span>
-    </div>
   );
 }
 
