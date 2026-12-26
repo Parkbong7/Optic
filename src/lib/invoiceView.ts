@@ -2,7 +2,7 @@
 // so they can never show different figures.
 
 import type { Company, Customer, Invoice, LensOrder } from '../types';
-import { balance, invoiceStatus, paid, type InvoiceStatus } from './billing';
+import { billPays, type InvoiceStatus } from './billing';
 import { fmtDate, r2 } from './format';
 import { sumBy } from './util';
 
@@ -91,12 +91,14 @@ export function invoiceView(inv: Invoice, company: Company, customer?: Pick<Cust
   const rates = [...new Set(taxRows.filter((r) => r.rate > 0).map((r) => r.rate))];
   const due = orders.filter((o) => o.inv === inv.no && o.due).map((o) => o.due).sort().at(-1);
   const code = company.gstin.slice(0, 2);
+  const issued = billPays(inv);
+  const issuedPaid = r2(sumBy(issued, (p) => p.amt));
   return {
     title: inv.gst ? 'TAX INVOICE' : 'BILL',
     gst: inv.gst,
     no: inv.no,
     date: fmtDate(inv.date),
-    status: invoiceStatus(inv),
+    status: issuedStatus(inv, issuedPaid),
     why: inv.cancelled ? (inv.why ?? '') : '',
     billedBy: inv.by,
     delivery: due && !inv.cancelled ? fmtDate(due) : '',
@@ -125,8 +127,51 @@ export function invoiceView(inv: Invoice, company: Company, customer?: Pick<Cust
     ],
     total: inv.total,
     words: amountInWords(inv.total),
-    pays: inv.pays.map((p) => ({ date: fmtDate(p.date), mode: p.mode, amt: p.amt })),
-    paid: paid(inv),
-    balance: Math.max(0, balance(inv)),
+    pays: issued.map((p) => ({ date: fmtDate(p.date), mode: p.mode, amt: p.amt })),
+    paid: issuedPaid,
+    balance: inv.cancelled ? 0 : Math.max(0, r2(inv.total - issuedPaid)),
+  };
+}
+
+/** The printed bill shows the bill as issued: balances paid later are on their own receipts, not on it. */
+function issuedStatus(inv: Invoice, issuedPaid: number): InvoiceStatus {
+  if (inv.cancelled) return 'Cancelled';
+  if (inv.total - issuedPaid <= 0) return 'Paid';
+  return issuedPaid > 0 ? 'Part paid' : 'Unpaid';
+}
+
+export interface ReceiptView {
+  no: string;
+  date: string;
+  mode: string;
+  amt: number;
+  words: string;
+  by: string;
+  bill: { no: string; date: string; total: number; gst: boolean };
+  /** Balance before and after this payment. */
+  before: number;
+  after: number;
+  cancelled: boolean;
+  customer: { name: string; phone: string; city: string };
+}
+
+/** A balance receipt: the payment with its own number, and the bill it was for. */
+export function receiptView(inv: Invoice, receiptNo: string, customer?: Pick<Customer, 'name' | 'phone'> & { city?: string }): ReceiptView | null {
+  const at = inv.pays.findIndex((p) => p.no === receiptNo);
+  const p = inv.pays[at];
+  if (!p) return null;
+  const before = p.before ?? r2(inv.total - sumBy(inv.pays.slice(0, at), (x) => x.amt));
+  return {
+    no: receiptNo,
+    date: fmtDate(p.date),
+    mode: p.mode,
+    amt: p.amt,
+    words: amountInWords(p.amt),
+    by: p.by ?? '',
+    bill: { no: inv.no, date: fmtDate(inv.date), total: inv.total, gst: inv.gst },
+    before,
+    after: Math.max(0, r2(before - p.amt)),
+    cancelled: inv.cancelled,
+    customer: { name: customer?.name ?? 'Walk-in customer', phone: customer?.phone ?? '', city: customer?.city ?? '' },
   };
 }

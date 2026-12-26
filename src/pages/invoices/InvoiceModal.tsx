@@ -1,7 +1,7 @@
 // Bill view (PDF p.2, p.6): items, tax, payments, balance, print (A4 and thermal), collect balance,
 // cancel with a reason, and queue for WhatsApp. Shared by Billing, Invoices and customer profiles.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -12,8 +12,11 @@ import { Field, FieldGrid, FormModal, Input, Modal, Select, Textarea, useToast }
 import { cancelInvoice, collectPayment, downloadInvoicePdf, queueInvoiceMessage, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
 import { usePhone } from '../../hooks/useMedia';
-import { balance } from '../../lib/billing';
+import { balance, receiptsOf } from '../../lib/billing';
+import { fmtDate, inr } from '../../lib/format';
 import { invoiceView } from '../../lib/invoiceView';
+import { newRequestId } from '../../lib/requestId';
+import { ReceiptModal, type ReceiptRef } from './ReceiptModal';
 
 type Layout = 'A4' | 'Thermal';
 
@@ -27,6 +30,7 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
   const [actual, setActual] = useState(false);
   const [collecting, setCollecting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [receipt, setReceipt] = useState<ReceiptRef | null>(null);
   const inv = s.invoices.find((x) => x.id === invoiceId) ?? null;
   const cust = inv ? s.customers.find((c) => c.id === inv.cust) : undefined;
 
@@ -35,6 +39,7 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
       setActual(false);
       setCollecting(false);
       setCancelling(false);
+      setReceipt(null);
     }
   }, [invoiceId]);
 
@@ -43,6 +48,7 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
   const b = balance(inv);
   const v = invoiceView(inv, s.company, cust, s.orders);
   const fit = phone && layout === 'A4' && !actual;
+  const later = receiptsOf(inv);
   const bill = layout === 'Thermal' ? <InvoiceReceipt v={v} company={s.company} /> : <InvoiceA4 v={v} company={s.company} />;
 
   return (
@@ -78,15 +84,42 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
           </>
         }
       >
+        {later.length > 0 && (
+          <div className="mb-4 rounded-lg border border-line p-3">
+            <p className="text-sm font-semibold">Balance paid later, on separate receipts</p>
+            <ul className="mt-1.5 grid gap-1">
+              {later.map((p) => (
+                <li key={p.no} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm">
+                  <TextButton className="num" onClick={() => setReceipt({ invoiceId: inv.id, no: p.no! })}>{p.no}</TextButton>
+                  <span className="text-mute">{fmtDate(p.date)} · {p.mode}</span>
+                  <span className="num ml-auto font-semibold">{inr(p.amt)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 border-t border-line pt-2 text-sm">{b > 0 ? <>Balance now: <b className="num text-bad">{inr(b)}</b></> : <b className="text-ok">Fully paid</b>}</p>
+          </div>
+        )}
         <div className="-m-5 overflow-x-auto bg-wash p-4 max-sm:-m-4 max-sm:p-3">
           <div className={`mx-auto shadow-[0_2px_16px_#0a1d4722] ${layout === 'Thermal' ? 'w-[300px]' : 'min-w-[720px]'}`} style={fit ? { zoom: (window.innerWidth - 24) / 720 } : undefined}>{bill}</div>
         </div>
       </Modal>
 
       {/* The printed copy sits outside the app, so long bills flow over pages and nothing else prints. */}
-      {createPortal(<div className="print-root" data-layout={layout === 'Thermal' ? 'thermal' : 'a4'}>{bill}</div>, document.body)}
+      {/* While a receipt is open, only the receipt prints. */}
+      {!receipt && createPortal(<div className="print-root" data-layout={layout === 'Thermal' ? 'thermal' : 'a4'}>{bill}</div>, document.body)}
 
-      <CollectModal open={collecting} balanceDue={b} invoiceNo={inv.no} onClose={() => setCollecting(false)} onSaved={() => toast.show('Payment saved')} invoiceId={inv.id} />
+      <CollectModal
+        open={collecting}
+        balanceDue={b}
+        invoiceNo={inv.no}
+        onClose={() => setCollecting(false)}
+        onSaved={(no) => {
+          toast.show(`Payment saved on receipt ${no}`);
+          setReceipt({ invoiceId: inv.id, no });
+        }}
+        invoiceId={inv.id}
+      />
+      <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />
       <CancelModal open={cancelling} invoiceNo={inv.no} onClose={() => setCancelling(false)} invoiceId={inv.id} onDone={onClose} />
     </>
   );
@@ -106,9 +139,11 @@ function CollectModal({ open, balanceDue, invoiceNo, invoiceId, onClose, onSaved
   invoiceNo: string;
   invoiceId: string;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (receiptNo: string) => void;
 }) {
   const s = useDb();
+  // One ID per opening of the form: a second tap, or a retry after a slow answer, saves one receipt.
+  const reqId = useRef(newRequestId());
   const schema = collectSchema(balanceDue);
   type V = z.infer<typeof schema>;
   const [serverError, setServerError] = useState<string | null>(null);
@@ -120,6 +155,7 @@ function CollectModal({ open, balanceDue, invoiceNo, invoiceId, onClose, onSaved
     if (open) {
       reset({ amt: String(balanceDue), mode: s.masters.modes[0] ?? 'Cash' });
       setServerError(null);
+      reqId.current = newRequestId();
     }
   }, [open]);
   return (
@@ -127,17 +163,18 @@ function CollectModal({ open, balanceDue, invoiceNo, invoiceId, onClose, onSaved
       open={open}
       onClose={onClose}
       title={`Collect balance for ${invoiceNo}`}
-      submitLabel="Save payment"
+      submitLabel="Save and make receipt"
       error={serverError ?? errors.amt?.message ?? null}
       onSubmit={() =>
         handleSubmit(async (v) => {
-          const err = await collectPayment(invoiceId, Number(v.amt), v.mode);
-          if (err) return setServerError(err);
-          onSaved();
+          const r = await collectPayment(invoiceId, Number(v.amt), v.mode, reqId.current);
+          if ('error' in r) return setServerError(r.error);
           onClose();
+          onSaved(r.receipt);
         }, () => setServerError(null))()
       }
     >
+      <p className="mb-3 text-sm text-mute">A new receipt with its own number is made for this payment, dated today. The bill itself is not changed.</p>
       <FieldGrid>
         <Field label="Amount (₹)" error={errors.amt?.message}>
           <Input type="number" min={1} max={balanceDue} {...register('amt')} />

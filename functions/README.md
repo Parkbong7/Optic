@@ -33,7 +33,7 @@ Deploy `functions`, `firestore:rules`, `storage` and `hosting` together: the old
 | Function | Kind | What it does |
 | --- | --- | --- |
 | `createInvoice` | Callable, Billing edit | One transaction: next number from its own series (`INV/26-27/0001`, `BIL/...`), stock taken, payment recorded, lens orders made. Refuses more than is in stock. A repeated request makes one bill. |
-| `collectPayment` | Callable, Invoices edit | Balance on an advance bill; never more than is due. |
+| `collectPayment` | Callable, Invoices edit | Balance on an advance bill; never more than is due. Each payment gets its own receipt number (RCP/yy-yy/0001, own counter) and today's date; the bill keeps its date. Same `requestId` twice saves once. |
 | `cancelInvoice` | Callable, Invoices edit | Reason required; the bill and its number stay; stock returns. |
 | `stockMove` | Callable, Inventory edit | Opening stock, stock in (updates cost), damage (not below zero) and counts. The item's `qty` changes only here and in bills. |
 | `nightly` | Scheduled 00:30 | Daily totals for the last 2 days; on the 1st, repeating expenses copied as Due; Firestore backup to `BACKUP_BUCKET`. |

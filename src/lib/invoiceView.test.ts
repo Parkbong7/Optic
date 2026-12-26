@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { seedState } from '../data/seed';
 import { invoicePdf } from './invoicePdf';
-import { amountInWords, invoiceView } from './invoiceView';
+import { amountInWords, invoiceView, receiptView } from './invoiceView';
 import { textWidth, wrap } from './pdfPage';
 import { r2 } from './format';
 
@@ -36,6 +36,19 @@ describe('bill figures', () => {
     const inv = s.invoices.find((i) => !i.gst)!;
     expect(invoiceView(inv, s.company)).toMatchObject({ title: 'BILL', taxRows: [], state: '' });
     expect(invoiceView(s.invoices.find((i) => i.gst)!, s.company)).toMatchObject({ title: 'TAX INVOICE', state: 'Tamil Nadu (33)' });
+  });
+});
+
+describe('balance receipts', () => {
+  it('the bill prints as issued; a later balance is on its own receipt', () => {
+    const base = s.invoices.find((i) => !i.cancelled)!;
+    const inv = { ...base, total: 1000, pays: [
+      { date: base.date, amt: 400, mode: 'Cash' },
+      { date: '2099-01-02', amt: 600, mode: 'UPI', no: 'RCP/98-99/0001', before: 600, by: 'Karthik' },
+    ] };
+    expect(invoiceView(inv, s.company)).toMatchObject({ status: 'Part paid', paid: 400, balance: 600, pays: [{ mode: 'Cash', amt: 400 }] });
+    expect(receiptView(inv, 'RCP/98-99/0001')).toMatchObject({ amt: 600, before: 600, after: 0, mode: 'UPI', by: 'Karthik', bill: { no: base.no, total: 1000 } });
+    expect(receiptView(inv, 'RCP/98-99/0002')).toBeNull();
   });
 });
 

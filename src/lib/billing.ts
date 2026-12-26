@@ -64,6 +64,21 @@ export function nextBillNumber(
   };
 }
 
+/** Balance payments made after the bill get their own receipt number (the RCP series). */
+export const RECEIPT_PREFIX = 'RCP';
+
+export function nextReceiptNumber(seq: Record<string, number>, date: string): { no: string; seq: Record<string, number> } {
+  const fy = financialYear(date);
+  const key = RECEIPT_PREFIX + fy;
+  const n = (seq[key] ?? 0) + 1;
+  return { no: `${RECEIPT_PREFIX}/${fy}/${String(n).padStart(4, '0')}`, seq: { ...seq, [key]: n } };
+}
+
+/** Payments taken with the bill itself: what the printed bill shows. */
+export const billPays = (i: Invoice): Pay[] => i.pays.filter((p) => !p.no);
+/** Balance payments taken later, each with its own receipt. */
+export const receiptsOf = (i: Invoice): Pay[] => i.pays.filter((p) => !!p.no);
+
 export const paid = (i: Invoice): number => i.pays.reduce((t, p) => t + p.amt, 0);
 export const balance = (i: Invoice): number => (i.cancelled ? 0 : i.total - paid(i));
 

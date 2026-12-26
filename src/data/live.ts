@@ -392,7 +392,10 @@ export async function createInvoice(cart: Cart, gst: boolean): Promise<{ id: str
   const r = await call<unknown, { id: string; no: string }>('createInvoice')({ requestId: requestId(), ...cart, gst });
   return r.data;
 }
-export const collectPayment = (invoiceId: string, amt: number, mode: string) => call('collectPayment')({ invoiceId, amt, mode });
+export async function collectPayment(invoiceId: string, amt: number, mode: string, reqId: string): Promise<string> {
+  const r = await call<unknown, { receipt: string }>('collectPayment')({ requestId: reqId, invoiceId, amt, mode });
+  return r.data.receipt;
+}
 export const cancelInvoice = (invoiceId: string, reason: string) => call('cancelInvoice')({ invoiceId, reason });
 export const createLensOrder = (input: { cust: string; item: string; lab: string; due: string }, reqId?: string) =>
   call('createLensOrder')({ requestId: reqId ?? requestId(), ...input });

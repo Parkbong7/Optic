@@ -19,6 +19,10 @@ export function DashboardPage() {
   const st = stockAt(s.moves);
   const live = s.invoices.filter((i) => !i.cancelled);
   const todayBills = live.filter((i) => i.date === T);
+  // Money in today counts every payment dated today: advances and full payments on today's bills,
+  // and balances paid today on older bills (their receipts).
+  const paysToday = live.flatMap((i) => i.pays.filter((p) => p.date === T));
+  const receiptsToday = paysToday.filter((p) => p.no);
   const low = goods(s).filter((p) => (st[p.id] ?? 0) <= p.min);
   const appts = s.appts.filter((a) => a.date === T).sort((a, b) => (a.time < b.time ? -1 : 1));
   const due = dueList(s);
@@ -31,6 +35,12 @@ export function DashboardPage() {
     ...(can('invoices')
       ? [
           { label: "Today's sales", value: inr(sumBy(todayBills, (i) => i.total)), note: `${todayBills.length} bills`, to: '/invoices' },
+          {
+            label: 'Money received today',
+            value: inr(sumBy(paysToday, (p) => p.amt)),
+            note: receiptsToday.length ? `incl. ${inr(sumBy(receiptsToday, (p) => p.amt))} balances on ${receiptsToday.length} receipts` : 'bills and balances',
+            to: '/invoices',
+          },
           { label: 'Balance to collect', value: inr(sumBy(owed, balance)), note: `${owed.length} bills`, to: '/invoices' },
         ]
       : []),

@@ -165,26 +165,52 @@ export const createInvoice = onCall(opts, async (req): Promise<{ id: string; no:
 
 const balanceOf = (total: number, pays: Pay[]) => r2(total - pays.reduce((t, p) => t + p.amt, 0));
 
-/** Balance collection on a bill paid in part (advance). */
-export const collectPayment = onCall(opts, async (req): Promise<{ balance: number }> => {
+/** Receipt numbers for balance payments: their own series, like RCP/2026-27/0001. */
+export const RECEIPT_PREFIX = 'RCP';
+
+/** A balance payment as stored in the bill's pays list. `no` is its receipt number. */
+export interface ReceiptPay extends Pay {
+  no: string;
+  rid: string;
+  by: string;
+  /** Balance on the bill just before this payment. */
+  before: number;
+}
+
+/**
+ * Balance collection on a bill paid in part (advance). Each payment gets its own receipt with its own
+ * number and today's date, so it counts in today's money received; the bill itself keeps its own date.
+ * The same requestId sent twice saves one receipt.
+ */
+export const collectPayment = onCall(opts, async (req): Promise<{ balance: number; receipt: string; created: boolean }> => {
   const caller = await requireAccess(req, 'invoices', 2);
   const ref = invoiceRef(req.data?.invoiceId);
+  // Older app versions send no request ID: they still work, without the double-tap guard.
+  const rid = req.data?.requestId == null ? db.collection(COL.invoices).doc().id : requestId(req.data.requestId);
   const amt = money(req.data?.amt, 'amount');
   if (!(amt > 0)) throw new HttpsError('invalid-argument', 'Enter an amount above zero.');
   const payMode = mode(req.data?.mode);
   const date = istParts(new Date()).date;
-  const { no, balance } = await db.runTransaction(async (tx) => {
+  const series = billSeries(RECEIPT_PREFIX, date);
+  const counterRef = db.collection(COL.counters).doc(series.key);
+  const r = await db.runTransaction(async (tx) => {
     const inv = (await tx.get(ref)).data();
     if (!inv) throw new HttpsError('not-found', 'Bill not found.');
+    const pays = (inv.pays ?? []) as (Pay & Partial<ReceiptPay>)[];
+    const same = pays.find((p) => p.rid === rid);
+    if (same) return { bill: String(inv.no), receipt: String(same.no), balance: balanceOf(Number(inv.total), pays), created: false };
     if (inv.cancelled) throw new HttpsError('failed-precondition', 'This bill is cancelled.');
-    const pays = (inv.pays ?? []) as Pay[];
     const left = balanceOf(Number(inv.total), pays);
     if (amt > left) throw new HttpsError('invalid-argument', `Only ${left} is due on this bill.`);
-    tx.update(ref, { pays: [...pays, { date, amt, mode: payMode }], payDates: FieldValue.arrayUnion(date) });
-    return { no: String(inv.no), balance: r2(left - amt) };
+    const n = Number((await tx.get(counterRef)).get('n') ?? 0) + 1;
+    const receipt = series.format(n);
+    const pay: ReceiptPay = { date, amt, mode: payMode, no: receipt, rid, by: caller.name, before: left };
+    tx.set(counterRef, { n, prefix: RECEIPT_PREFIX, updatedAt: Timestamp.now() });
+    tx.update(ref, { pays: [...pays, pay], payDates: FieldValue.arrayUnion(date) });
+    return { bill: String(inv.no), receipt, balance: r2(left - amt), created: true };
   });
-  await audit(caller.name, 'Payment collected', `${no}: ${amt}`);
-  return { balance };
+  if (r.created) await audit(caller.name, 'Payment collected', `${r.receipt} for ${r.bill}: ${amt}`);
+  return { balance: r.balance, receipt: r.receipt, created: r.created };
 });
 
 /** Cancel with a reason. The bill stays, leaves the sales figures, and its stock returns. */

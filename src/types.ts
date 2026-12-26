@@ -183,6 +183,14 @@ export interface Pay {
   date: string;
   amt: number;
   mode: PayMode;
+  /** Set on a balance paid after the bill: its own receipt number, like RCP/2026-27/0001. */
+  no?: string;
+  /** Who took it (receipts only). */
+  by?: string;
+  /** Balance on the bill just before this payment (receipts only). */
+  before?: number;
+  /** The request it came from, so a repeated tap saves once (receipts only). */
+  rid?: string;
 }
 
 export interface InvoiceLine {

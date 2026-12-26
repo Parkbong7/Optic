@@ -10,7 +10,7 @@
 // cart stays in this browser.
 
 import { useSyncExternalStore } from 'react';
-import { calc, discountOf, isLensProduct, nextBillNumber, stockAt } from '../lib/billing';
+import { calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, stockAt } from '../lib/billing';
 import { logoDataUrl } from '../lib/image';
 import { addDays, digits, today } from '../lib/format';
 import { LIVE } from '../lib/firebase';
@@ -671,16 +671,41 @@ export async function createInvoice(gst: boolean): Promise<{ id: string } | { er
   return { id: invId };
 }
 
-export async function collectPayment(invoiceId: string, amt: number, mode: string): Promise<string | null> {
-  if (LIVE) return callLive((m) => m.collectPayment(invoiceId, amt, mode));
+/**
+ * A balance paid later on a bill. It gets its own receipt number and today's date, so it counts in
+ * today's money received; the bill keeps its own date and prints as it was issued. The same reqId
+ * sent twice (a double tap or a retry) saves one receipt. Returns the receipt number or an error.
+ */
+export async function collectPayment(invoiceId: string, amt: number, mode: string, reqId: string): Promise<{ receipt: string } | { error: string }> {
+  if (liveModule) {
+    const m = await liveModule;
+    try {
+      return { receipt: await m.collectPayment(invoiceId, amt, mode, reqId) };
+    } catch (e) {
+      return { error: m.errorText(e) };
+    }
+  }
+  const inv = state.invoices.find((x) => x.id === invoiceId);
+  if (!inv) return { error: 'Bill not found.' };
+  const same = inv.pays.find((p) => p.rid === reqId);
+  if (same?.no) return { receipt: same.no };
+  if (inv.cancelled) return { error: 'This bill is cancelled.' };
+  const before = Math.round((inv.total - paid(inv)) * 100) / 100;
+  if (amt > before) return { error: `Only ${before} is due on this bill.` };
+  let receipt = '';
   commit(
     (d) => {
       const i = d.invoices.find((x) => x.id === invoiceId);
-      if (i) i.pays.push({ date: today(), amt, mode });
+      if (!i) return;
+      const date = today();
+      const nr = nextReceiptNumber(d.seq, date);
+      d.seq = nr.seq;
+      receipt = nr.no;
+      i.pays.push({ date, amt, mode, no: nr.no, rid: reqId, by: currentUser(d)?.name ?? '', before });
     },
-    { action: 'Payment collected', record: state.invoices.find((x) => x.id === invoiceId)?.no ?? '' },
+    { action: 'Payment collected', record: inv.no },
   );
-  return null;
+  return { receipt };
 }
 
 /** Cancel with a reason. The bill is kept, stock returns, the bill leaves sales reports (PDF p.2–3). */

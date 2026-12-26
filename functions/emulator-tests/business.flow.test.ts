@@ -102,7 +102,18 @@ describe('stock and bills (phase 3)', () => {
 
   it('collects the balance, but not more than is due', async () => {
     expect(await errCode(fn('collectPayment')({ invoiceId: billId, amt: 5000, mode: 'Cash' }))).toBe('functions/invalid-argument');
-    expect(await fn('collectPayment')({ invoiceId: billId, amt: 2570, mode: 'Cash' })).toEqual({ balance: 0 });
+    // Each balance payment is its own receipt, numbered in its own series; the same tap sent twice saves once.
+    const first = { invoiceId: billId, amt: 570, mode: 'UPI', requestId: 'receipt-tap-0001' };
+    const r1 = await fn('collectPayment')(first);
+    expect(r1).toMatchObject({ balance: 2000, created: true });
+    expect((r1 as { receipt: string }).receipt).toMatch(/^RCP\/\d{2}-\d{2}\/0001$/);
+    expect(await fn('collectPayment')(first)).toMatchObject({ balance: 2000, receipt: (r1 as { receipt: string }).receipt, created: false });
+    const r2 = await fn('collectPayment')({ invoiceId: billId, amt: 2000, mode: 'Cash', requestId: 'receipt-tap-0002' });
+    expect(r2).toMatchObject({ balance: 0, created: true });
+    expect((r2 as { receipt: string }).receipt).toMatch(/\/0002$/);
+    const pays = (await getDoc(doc(fs(), `invoices/${billId}`))).get('pays') as { no?: string; before?: number; date: string }[];
+    expect(pays.filter((p) => p.no).map((p) => p.before)).toEqual([2570, 2000]);
+    expect(pays.at(-1)?.date).toBe(todayIst());
   });
 
   it('a lens order moves one step at a time; the browser cannot skip steps', async () => {
