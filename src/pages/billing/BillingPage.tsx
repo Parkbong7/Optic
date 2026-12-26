@@ -7,7 +7,7 @@ import { Button, Card, Chips, Empty, Pill, PageHeader, SearchBox, STATUS_TONE, T
 import { Field, Input, Modal, Select, useToast } from '../../components/ui/forms';
 import { CustomerFormModal } from '../customers/CustomerForm';
 import { InvoiceModal } from '../invoices/InvoiceModal';
-import { addToCart, changeCartQty, checkCart, clearCart, createInvoice, newCart, updateCart, useDb } from '../../data/store';
+import { addToCart, autoSendBill, changeCartQty, checkCart, clearCart, createInvoice, newCart, updateCart, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
 import { useMedia } from '../../hooks/useMedia';
 import { calc, discountOf, isLensProduct, stockAt } from '../../lib/billing';
@@ -285,6 +285,8 @@ export function BillingPage() {
           setBillOpen(false);
           toast.show('Bill saved');
           setInvoiceId(r.id);
+          // The bill goes to the customer's WhatsApp by itself; the screen does not wait for it.
+          void autoSendBill(r.id, can('invoices', 2)).then((msg) => msg && toast.show(msg));
         }}
       />
 

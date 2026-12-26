@@ -440,7 +440,7 @@ function whenReady(): Promise<void> {
 const perms = (p: Record<string, number> | undefined) =>
   Object.fromEntries(MODULE_KEYS.map((k) => [k, (p?.[k] ?? 0) as Level])) as Role['perms'];
 
-const WA_KEYS = ['on', 'months', 'time', 'phoneId', 'template', 'pickupTemplate', 'billTemplate', 'lang', 'text', 'ready'] as const;
+const WA_KEYS = ['on', 'months', 'time', 'phoneId', 'template', 'pickupTemplate', 'billTemplate', 'lang', 'text', 'ready', 'autoBill'] as const;
 
 export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'masters'>): void {
   hooks = h;

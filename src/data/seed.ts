@@ -77,6 +77,7 @@ export function seedState(deviceId: string, deviceName: string): DbState {
       lang: 'en',
       text: 'Hello {{1}}, your last eye checkup at {{2}} was on {{3}}. It is time to check your eyes again. Call {{4}} to book a visit. Reply STOP to stop these messages.',
       ready: true,
+      autoBill: true,
     },
     masters: {
       categories: [

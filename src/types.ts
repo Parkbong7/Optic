@@ -78,6 +78,8 @@ export interface WaSettings {
   lang: string;
   text: string;
   ready: boolean;
+  /** Send the bill on WhatsApp by itself when it is saved (customer agreed to WhatsApp). Missing = on. */
+  autoBill?: boolean;
 }
 
 export interface Category {

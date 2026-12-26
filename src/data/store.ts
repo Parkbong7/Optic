@@ -772,6 +772,39 @@ export async function queueInvoiceMessage(invoiceId: string): Promise<string> {
   return 'Added to the WhatsApp queue (demo, nothing is sent).';
 }
 
+/** Waits until a just-saved bill has arrived from the server (live) or is in the state (demo). */
+function whenInvoice(id: string, ms = 15_000): Promise<boolean> {
+  if (state.invoices.some((x) => x.id === id)) return Promise.resolve(true);
+  return new Promise((res) => {
+    const stop = subscribe(() => {
+      if (!state.invoices.some((x) => x.id === id)) return;
+      stop();
+      window.clearTimeout(timer);
+      res(true);
+    });
+    const timer = window.setTimeout(() => {
+      stop();
+      res(false);
+    }, ms);
+  });
+}
+
+/**
+ * After a bill is saved: sends it on WhatsApp by itself when the setting is on, the bill has a
+ * customer who agreed to WhatsApp, and this user may send bills. Returns a message for the screen,
+ * or null when nothing was sent (no message needed).
+ */
+export async function autoSendBill(invoiceId: string, canSend: boolean): Promise<string | null> {
+  if (state.wa.autoBill === false || !canSend) return null;
+  if (!(await whenInvoice(invoiceId))) return null;
+  const inv = state.invoices.find((x) => x.id === invoiceId);
+  const cust = inv?.cust ? state.customers.find((c) => c.id === inv.cust) : undefined;
+  if (!inv || inv.cancelled || !cust?.optIn || !cust.phone) return null;
+  if (LIVE && !state.wa.phoneId) return 'Bill not sent on WhatsApp: the Meta phone number ID is not set in Settings.';
+  const msg = await queueInvoiceMessage(invoiceId);
+  return msg === 'Bill sent on WhatsApp.' ? `Bill sent to ${cust.name} on WhatsApp.` : `WhatsApp: ${msg}`;
+}
+
 // ---------- lens orders ----------
 
 /** The order number shown on screens. Orders made before numbers existed are numbered 1, 2, 3... in the order they were made. */

@@ -271,6 +271,7 @@ const waSchema = z.object({
   lang: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, 'Use the code shown in Meta, such as en or en_US.'),
   text: z.string().min(1, 'Enter the message text.'),
   ready: z.boolean(),
+  autoBill: z.boolean(),
 });
 type WaValues = z.infer<typeof waSchema>;
 
@@ -281,7 +282,7 @@ function WhatsAppTab() {
   const edit = can('setup', 2);
   const { register, handleSubmit, formState: { errors } } = useForm<WaValues>({
     resolver: zodResolver(waSchema),
-    defaultValues: { months: String(s.wa.months), time: s.wa.time, phoneId: s.wa.phoneId, template: s.wa.template, pickupTemplate: s.wa.pickupTemplate, billTemplate: s.wa.billTemplate, lang: s.wa.lang, text: s.wa.text, ready: s.wa.ready },
+    defaultValues: { months: String(s.wa.months), time: s.wa.time, phoneId: s.wa.phoneId, template: s.wa.template, pickupTemplate: s.wa.pickupTemplate, billTemplate: s.wa.billTemplate, lang: s.wa.lang, text: s.wa.text, ready: s.wa.ready, autoBill: s.wa.autoBill !== false },
   });
   return (
     <Card>
@@ -305,6 +306,7 @@ function WhatsAppTab() {
             {'{{1}}'} customer name, {'{{2}}'} shop name, {'{{3}}'} last checkup date, {'{{4}}'} shop phone. Meta must approve any change to the text. The access token is kept on the server, never on this screen.
           </p>
           <div className="sm:col-span-2"><Check label="Also tell customers when glasses are ready" disabled={!edit} {...register('ready')} /></div>
+          <div className="sm:col-span-2"><Check label="Send the bill on WhatsApp automatically when it is saved" disabled={!edit} {...register('autoBill')} /></div>
         </FieldGrid>
         <div className="mt-4"><SubmitButton disabled={!edit}>Save WhatsApp settings</SubmitButton></div>
       </form>
