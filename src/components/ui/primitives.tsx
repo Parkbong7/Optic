@@ -1,6 +1,6 @@
 // Shared visual building blocks. Every screen uses these so spacing, colour and states match.
 
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Icon, type IconName } from './Icon';
 
@@ -34,6 +34,38 @@ export function Button({
       {icon && <Icon name={icon} />}
       {children}
     </button>
+  );
+}
+
+/**
+ * A Button whose work waits on the server. While it runs, the button shows `busyText` and ignores
+ * more clicks, so a slow reply cannot make staff send the same thing twice.
+ */
+export function AsyncButton({ onClick, busyText = 'Working…', children, disabled, ...rest }: Omit<Parameters<typeof Button>[0], 'onClick'> & {
+  onClick: () => Promise<unknown> | void;
+  busyText?: string;
+}) {
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      {...rest}
+      disabled={disabled || busy}
+      aria-busy={busy}
+      onClick={async () => {
+        if (busyRef.current) return;
+        busyRef.current = true;
+        setBusy(true);
+        try {
+          await onClick();
+        } finally {
+          busyRef.current = false;
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? busyText : children}
+    </Button>
   );
 }
 

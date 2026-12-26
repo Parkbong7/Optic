@@ -2,7 +2,7 @@
 // Demo only: nothing is sent. The real job runs on the server at 10:00 and calls the Meta Cloud API.
 
 import { useMemo, useState } from 'react';
-import { Button, Card, Pill, PageHeader, Status, Tabs, TextButton } from '../../components/ui/primitives';
+import { AsyncButton, Button, Card, Pill, PageHeader, Status, Tabs, TextButton } from '../../components/ui/primitives';
 import { Table, useToast } from '../../components/ui/forms';
 import { CustomerLink } from '../../components/CustomerLink';
 import { isLive, optOut, runRemindersNow, sendReminderNow, setWaOn, useDb } from '../../data/store';
@@ -53,20 +53,20 @@ export function WhatsAppPage() {
           </p>
           <div className="mt-3.5 flex flex-wrap gap-2 max-sm:[&>*]:grow">
             <Button disabled={!canEdit} onClick={() => setWaOn(!s.wa.on)}>{s.wa.on ? 'Turn off' : 'Turn on'}</Button>
-            <Button
+            <AsyncButton
               variant="primary"
               disabled={!canEdit}
+              busyText="Sending reminders…"
               onClick={() => {
                 if (!s.wa.on) return toast.show('Turn the reminder on first.');
-                toast.show('Running…');
-                void runRemindersNow(due.map((c) => c.id)).then((msg) => {
+                return runRemindersNow(due.map((c) => c.id)).then((msg) => {
                   setTab('Message log');
                   toast.show(msg);
                 });
               }}
             >
               Run today's reminders ({due.length})
-            </Button>
+            </AsyncButton>
           </div>
           <p className="mt-3 text-[13px] text-mute">
             {isLive
@@ -92,7 +92,7 @@ export function WhatsAppPage() {
               fmtDate(latestExam(s, c.id)?.date ?? ''),
               fmtDate(nextDue(s, c.id)),
               canEdit ? (
-                <Button small onClick={() => void sendReminderNow(c.id).then((msg) => toast.show(msg))}>Send now</Button>
+                <AsyncButton small busyText="Sending…" onClick={() => sendReminderNow(c.id).then((msg) => toast.show(msg))}>Send now</AsyncButton>
               ) : (
                 ''
               ),

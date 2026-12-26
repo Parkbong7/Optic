@@ -7,7 +7,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { InvoiceA4, InvoiceReceipt } from '../../components/InvoiceDocument';
-import { Button, Chips, TextButton } from '../../components/ui/primitives';
+import { AsyncButton, Button, Chips, TextButton } from '../../components/ui/primitives';
 import { Field, FieldGrid, FormModal, Input, Modal, Select, Textarea, useToast } from '../../components/ui/forms';
 import { cancelInvoice, collectPayment, downloadInvoicePdf, queueInvoiceMessage, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
@@ -68,17 +68,11 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
               <Button onClick={() => setCollecting(true)}>Collect balance</Button>
             )}
             {!inv.cancelled && cust?.optIn && can('invoices', 2) && (
-              <Button
-                icon="wa"
-                onClick={() => {
-                  toast.show('Sending…');
-                  void queueInvoiceMessage(inv.id).then((msg) => toast.show(msg));
-                }}
-              >
+              <AsyncButton icon="wa" busyText="Sending…" onClick={() => queueInvoiceMessage(inv.id).then((msg) => toast.show(msg))}>
                 Send on WhatsApp
-              </Button>
+              </AsyncButton>
             )}
-            <Button onClick={() => void downloadInvoicePdf(inv.id).then((err) => err && toast.show(err))}>Download PDF</Button>
+            <AsyncButton busyText="Preparing…" onClick={() => downloadInvoicePdf(inv.id).then((err) => err && toast.show(err))}>Download PDF</AsyncButton>
             <Button onClick={() => window.print()}>Print</Button>
             {!phone && <Button variant="primary" onClick={onClose}>Done</Button>}
           </>
@@ -136,7 +130,7 @@ function CollectModal({ open, balanceDue, invoiceNo, invoiceId, onClose, onSaved
       submitLabel="Save payment"
       error={serverError ?? errors.amt?.message ?? null}
       onSubmit={() =>
-        void handleSubmit(async (v) => {
+        handleSubmit(async (v) => {
           const err = await collectPayment(invoiceId, Number(v.amt), v.mode);
           if (err) return setServerError(err);
           onSaved();
@@ -185,7 +179,7 @@ function CancelModal({ open, invoiceNo, invoiceId, onClose, onDone }: {
       submitLabel="Cancel this bill"
       error={errors.why?.message ?? null}
       onSubmit={() =>
-        void handleSubmit(async (v) => {
+        handleSubmit(async (v) => {
           const err = await cancelInvoice(invoiceId, v.why);
           if (err) return toast.show(err);
           toast.show('Bill cancelled and stock returned');

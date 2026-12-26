@@ -79,12 +79,16 @@ export function FormModal({ open, onClose, title, submitLabel, onSubmit, error, 
   onClose: () => void;
   title: string;
   submitLabel: string;
-  onSubmit: () => void;
+  /** May return a promise: until it settles the button shows "Saving…" and further clicks are ignored. */
+  onSubmit: () => void | Promise<unknown>;
   error?: string | null;
   children: ReactNode;
   wide?: boolean;
   disabled?: boolean;
 }) {
+  // A ref as well as state: a fast double click arrives before React re-renders the disabled button.
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
   return (
     <Modal
       open={open}
@@ -99,8 +103,8 @@ export function FormModal({ open, onClose, title, submitLabel, onSubmit, error, 
             </p>
           )}
           <Button onClick={onClose}>Go back</Button>
-          <SubmitButton form="modal-form" disabled={disabled}>
-            {submitLabel}
+          <SubmitButton form="modal-form" disabled={disabled || busy} aria-busy={busy}>
+            {busy ? 'Saving…' : submitLabel}
           </SubmitButton>
         </>
       }
@@ -108,9 +112,17 @@ export function FormModal({ open, onClose, title, submitLabel, onSubmit, error, 
       <form
         id="modal-form"
         noValidate
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          onSubmit();
+          if (busyRef.current) return;
+          busyRef.current = true;
+          setBusy(true);
+          try {
+            await onSubmit();
+          } finally {
+            busyRef.current = false;
+            setBusy(false);
+          }
         }}
       >
         {children}

@@ -324,17 +324,28 @@ function GstChoiceModal({ open, onClose, lines, discount, products, customerName
   discount: number;
   products: Product[];
   customerName: string;
-  onChoose: (gst: boolean) => void;
+  onChoose: (gst: boolean) => void | Promise<unknown>;
 }) {
+  // Which choice is being saved; both buttons are off until the server answers.
+  const [saving, setSaving] = useState<boolean | null>(null);
+  const choose = async (gst: boolean) => {
+    if (saving !== null) return;
+    setSaving(gst);
+    try {
+      await onChoose(gst);
+    } finally {
+      setSaving(null);
+    }
+  };
   const withGst = calc(lines, discount, true, products);
   const withoutGst = calc(lines, discount, false, products);
   const count = lines.reduce((t, l) => t + l.qty, 0);
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => saving === null && onClose()}
       title="Bill with GST or without GST?"
-      footer={<Button onClick={onClose}>Go back</Button>}
+      footer={<Button disabled={saving !== null} onClick={onClose}>Go back</Button>}
     >
       <p className="mb-4">
         {customerName}, {count} items. This is the last step. The bill is saved when you choose.
@@ -342,10 +353,12 @@ function GstChoiceModal({ open, onClose, lines, discount, products, customerName
       <div className="grid gap-3 sm:grid-cols-2">
         <button
           type="button"
-          onClick={() => onChoose(true)}
-          className="rounded-2xl border-2 border-blue bg-blue p-5 text-left text-white hover:shadow-[0_0_0_4px_#7dabf866]"
+          onClick={() => void choose(true)}
+          disabled={saving !== null}
+          aria-busy={saving === true}
+          className="rounded-2xl border-2 border-blue bg-blue p-5 text-left text-white hover:shadow-[0_0_0_4px_#7dabf866] disabled:cursor-wait disabled:opacity-60"
         >
-          <b className="block text-xl">With GST</b>
+          <b className="block text-xl">{saving === true ? 'Saving bill…' : 'With GST'}</b>
           <strong className="num my-2.5 block text-[30px] leading-tight">{inr(withGst.total)}</strong>
           <span className="num text-sm">
             Includes CGST {inr(withGst.tax / 2, 2)} and SGST {inr(withGst.tax / 2, 2)}
@@ -353,10 +366,12 @@ function GstChoiceModal({ open, onClose, lines, discount, products, customerName
         </button>
         <button
           type="button"
-          onClick={() => onChoose(false)}
-          className="rounded-2xl border-2 border-blue bg-white p-5 text-left text-blue hover:shadow-[0_0_0_4px_#7dabf866]"
+          onClick={() => void choose(false)}
+          disabled={saving !== null}
+          aria-busy={saving === false}
+          className="rounded-2xl border-2 border-blue bg-white p-5 text-left text-blue hover:shadow-[0_0_0_4px_#7dabf866] disabled:cursor-wait disabled:opacity-60"
         >
-          <b className="block text-xl">Without GST</b>
+          <b className="block text-xl">{saving === false ? 'Saving bill…' : 'Without GST'}</b>
           <strong className="num my-2.5 block text-[30px] leading-tight">{inr(withoutGst.total)}</strong>
           <span className="text-sm">No tax lines on the bill</span>
         </button>

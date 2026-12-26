@@ -190,7 +190,7 @@ function ApptFormModal({ open, appt, defaultCust, defaultDate, onClose, onSaved 
       title={appt ? 'Move or edit visit' : 'Book visit'}
       submitLabel="Save visit"
       error={serverError ?? firstMessage(errors)}
-      onSubmit={() => void handleSubmit(onValid)()}
+      onSubmit={() => handleSubmit(onValid)()}
     >
       <FieldGrid>
         <Field label="Customer" error={errors.cust?.message} className="sm:col-span-2">

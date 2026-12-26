@@ -771,7 +771,8 @@ export interface LensOrderInput {
 }
 
 /** A lens order made by hand (not from a bill). It starts in "Ordered" and shows on every screen that lists orders. */
-export async function saveLensOrder(input: LensOrderInput): Promise<string | null> {
+/** `reqId` is one per opening of the form, so a second click or a retry does not make a second order. */
+export async function saveLensOrder(input: LensOrderInput, reqId?: string): Promise<string | null> {
   const item = input.item.trim();
   const lab = input.lab.trim();
   if (!input.cust || !state.customers.some((c) => c.id === input.cust)) return 'Choose a customer.';
@@ -782,7 +783,7 @@ export async function saveLensOrder(input: LensOrderInput): Promise<string | nul
   if (LIVE) {
     const m = (await liveModule)!;
     try {
-      await m.createLensOrder({ cust: input.cust, item, lab, due: input.due });
+      await m.createLensOrder({ cust: input.cust, item, lab, due: input.due }, reqId);
       return null;
     } catch (e) {
       return m.errorText(e);

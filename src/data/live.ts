@@ -157,6 +157,30 @@ export type PinResult =
 let hooks: Hooks | null = null;
 let startData: () => void = () => undefined;
 let stopData: () => void = () => undefined;
+
+// ---------- keeping the busy server functions awake ----------
+// Google stops a server function after about 15 minutes without use, and the next click then
+// waits a few seconds while it starts again. While the app is open and on screen, a tiny request
+// every 10 minutes keeps the ones used at the counter running. The request carries no data and
+// does nothing on the server (it is refused before any code of ours runs); it only starts the
+// function. Free for a shop: a few thousand calls a month against Google's 2 million free.
+const WARM = ['createInvoice', 'createLensOrder', 'collectPayment', 'stockMove', 'sendBill'];
+let warmTimer = 0;
+function warmUp() {
+  if (document.visibilityState !== 'visible') return;
+  for (const name of WARM) {
+    void fetch(`https://${FUNCTIONS_REGION}-${firebaseConfig.projectId}.cloudfunctions.net/${name}`, { mode: 'no-cors', keepalive: true }).catch(() => undefined);
+  }
+}
+function startWarm() {
+  if (USE_EMULATORS || warmTimer) return;
+  warmUp();
+  warmTimer = window.setInterval(warmUp, 10 * 60 * 1000);
+}
+function stopWarm() {
+  window.clearInterval(warmTimer);
+  warmTimer = 0;
+}
 let stage: AuthStage = 'checking';
 let info: SessionInfo | null = null;
 /** True during first-time setup, so the screen does not change half way through. */
@@ -370,7 +394,8 @@ export async function createInvoice(cart: Cart, gst: boolean): Promise<{ id: str
 }
 export const collectPayment = (invoiceId: string, amt: number, mode: string) => call('collectPayment')({ invoiceId, amt, mode });
 export const cancelInvoice = (invoiceId: string, reason: string) => call('cancelInvoice')({ invoiceId, reason });
-export const createLensOrder = (input: { cust: string; item: string; lab: string; due: string }) => call('createLensOrder')({ requestId: requestId(), ...input });
+export const createLensOrder = (input: { cust: string; item: string; lab: string; due: string }, reqId?: string) =>
+  call('createLensOrder')({ requestId: reqId ?? requestId(), ...input });
 export const stockMove = (input: { productId: string; type: 'Opening' | 'Purchase' | 'Damage' | 'Count'; qty: number; cost: number; sup?: string; ref?: string }) =>
   call('stockMove')({ requestId: requestId(), ...input });
 
@@ -420,6 +445,7 @@ export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'mast
   hooks = h;
   let subs: Unsubscribe[] = [];
   stopData = () => {
+    stopWarm();
     subs.forEach((u) => u());
     subs = [];
     isReady = false;
@@ -442,6 +468,7 @@ export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'mast
     subs.forEach((u) => u());
     subs = [];
     isReady = false;
+    startWarm();
     let authTime = '';
     void user.getIdTokenResult().then((t) => (authTime = String(t.claims.auth_time)));
     const loaded = new Set<string>();

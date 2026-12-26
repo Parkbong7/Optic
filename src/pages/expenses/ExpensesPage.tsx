@@ -112,7 +112,7 @@ function ExpenseFormModal({ open, onClose, onSaved }: { open: boolean; onClose: 
       submitLabel="Save expense"
       error={serverError ?? Object.values(errors).find((e) => e?.message)?.message ?? null}
       onSubmit={() =>
-        void handleSubmit((v) => {
+        handleSubmit((v) => {
           const err = saveExpense({ ...v, amt: Number(v.amt) });
           if (err) return setServerError(err);
           toast.show('Expense saved');

@@ -1,7 +1,8 @@
 // Lens orders (PDF p.2, p.6): each pair moves through ordered, in lab, fitting, ready, delivered.
 // Moving to Ready queues a pickup message when the customer agreed to WhatsApp (PDF p.2).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
+import { newRequestId } from '../../lib/requestId';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -111,12 +112,15 @@ function OrderFormModal({ open, onClose }: { open: boolean; onClose: () => void 
   const s = useDb();
   const toast = useToast();
   const [serverError, setServerError] = useState<string | null>(null);
+  // One ID per opening of the form: pressing Create twice, or a retry after a slow reply, saves one order.
+  const reqId = useRef(newRequestId());
   const defaults: Values = { cust: '', newName: '', newPhone: '', item: '', lab: s.suppliers[0]?.name ?? '', due: addDays(today(), 3) };
-  const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: defaults });
+  const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: defaults });
   useEffect(() => {
     if (open) {
       reset(defaults);
       setServerError(null);
+      reqId.current = newRequestId();
     }
   }, [open]);
   const adding = watch('cust') === NEW;
@@ -129,15 +133,17 @@ function OrderFormModal({ open, onClose }: { open: boolean; onClose: () => void 
       submitLabel="Create order"
       error={serverError ?? Object.values(errors).find((e) => e?.message)?.message ?? null}
       onSubmit={() =>
-        void handleSubmit(async (v) => {
+        handleSubmit(async (v) => {
           let cust = v.cust;
           if (cust === NEW) {
             // A customer made here has not agreed to WhatsApp messages yet; that is set on their profile.
             const made = saveCustomer({ name: v.newName, phone: v.newPhone, born: 0, city: '', note: '', optIn: false });
             if ('error' in made) return setServerError(made.error);
             cust = made.id;
+            // If the order then fails, trying again uses this customer instead of adding them twice.
+            setValue('cust', made.id);
           }
-          const err = await saveLensOrder({ cust, item: v.item, lab: v.lab, due: v.due });
+          const err = await saveLensOrder({ cust, item: v.item, lab: v.lab, due: v.due }, reqId.current);
           if (err) return setServerError(err);
           toast.show('Lens order created');
           onClose();

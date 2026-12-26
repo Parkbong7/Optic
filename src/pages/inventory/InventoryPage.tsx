@@ -284,7 +284,7 @@ function ProductFormModal({ open, product, defaultCat, onClose }: {
       title={product ? 'Edit item' : 'Add item'}
       submitLabel="Save item"
       error={serverError ?? Object.values(errors).find((e) => e?.message)?.message ?? null}
-      onSubmit={() => void handleSubmit(onValid)()}
+      onSubmit={() => handleSubmit(onValid)()}
     >
       <FieldGrid cols="sm:grid-cols-3">
         <Field label="Item name" error={errors.name?.message}><Input {...register('name')} /></Field>
@@ -367,7 +367,7 @@ function StockInModal({ product, onClose }: { product: Product | null; onClose: 
       submitLabel="Update stock"
       error={serverError ?? errors.qty?.message ?? errors.cost?.message ?? null}
       onSubmit={() =>
-        void handleSubmit(async (v) => {
+        handleSubmit(async (v) => {
           if (!product) return;
           const err = await addStock(product.id, { type: v.type, qty: Number(v.qty), cost: Number(v.cost) || 0, sup: v.sup, ref: v.ref });
           if (err) return setServerError(err);
@@ -426,7 +426,7 @@ function SupplierModal({ open, onClose }: { open: boolean; onClose: () => void }
       submitLabel="Save supplier"
       error={serverError ?? errors.name?.message ?? null}
       onSubmit={() =>
-        void handleSubmit((v) => {
+        handleSubmit((v) => {
           const err = saveSupplier(v);
           if (err) return setServerError(err);
           toast.show('Supplier saved');

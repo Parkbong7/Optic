@@ -117,7 +117,7 @@ export function CheckupFormModal({ open, onClose, customerId }: { open: boolean;
       title={`Checkup ${count + 1} for ${s.customers.find((c) => c.id === customerId)?.name ?? ''}`}
       submitLabel="Save checkup"
       error={serverError ?? firstErr}
-      onSubmit={() => void handleSubmit(onValid)()}
+      onSubmit={() => handleSubmit(onValid)()}
     >
       {last && (
         <p className="mb-3 text-mute">

@@ -69,7 +69,7 @@ export function CustomerFormModal({ open, onClose, customer, onSaved }: {
       title={customer ? 'Edit customer' : 'New customer'}
       submitLabel="Save customer"
       error={serverError ?? firstError(errors)}
-      onSubmit={() => void handleSubmit(onValid)()}
+      onSubmit={() => handleSubmit(onValid)()}
     >
       <FieldGrid>
         <Field label="Full name" error={errors.name?.message}>

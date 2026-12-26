@@ -412,7 +412,7 @@ function CategoryModal({ open, name, onClose }: { open: boolean; name?: string; 
       submitLabel="Save category"
       error={serverError ?? errors.name?.message ?? null}
       onSubmit={() =>
-        void handleSubmit((v) => {
+        handleSubmit((v) => {
           const err = saveCategory({ name: v.name, hsn: v.hsn, gst: Number(v.gst) }, existing?.name);
           if (err) return setServerError(err);
           toast.show('Category saved');
@@ -456,7 +456,7 @@ function ListAddModal({ listKey, onClose }: { listKey: ListKey | null; onClose: 
       submitLabel="Add"
       error={serverError ?? errors.name?.message ?? null}
       onSubmit={() =>
-        void handleSubmit((v) => {
+        handleSubmit((v) => {
           if (!listKey) return;
           const err = addMaster(listKey, v.name);
           if (err) return setServerError(err);
@@ -540,7 +540,7 @@ function UserFormModal({ open, userId, onClose }: { open: boolean; userId?: stri
       submitLabel="Save user"
       error={serverError ?? Object.values(errors).find((e) => e?.message)?.message ?? null}
       onSubmit={() =>
-        void handleSubmit(async (v) => {
+        handleSubmit(async (v) => {
           const err = await saveUser(v, u?.id);
           if (err) return setServerError(err);
           toast.show('User saved');
@@ -648,7 +648,7 @@ function RoleAddModal({ open, onClose, onSaved }: { open: boolean; onClose: () =
       submitLabel="Add role"
       error={serverError ?? errors.name?.message ?? null}
       onSubmit={() =>
-        void handleSubmit((v) => {
+        handleSubmit((v) => {
           const r = saveRole(v.name);
           if ('error' in r) return setServerError(r.error);
           onSaved(r.id);
