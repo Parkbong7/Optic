@@ -56,10 +56,18 @@ export const retryMessage = onCall(opts, async (req) => {
 });
 
 /**
- * "Send on WhatsApp" on a bill (PDF p.7, bill sharing). The app first saves the bill PDF to
- * Storage at bills/{invoiceId}.pdf; this function uploads it to Meta and sends the bill template
+ * "Send on WhatsApp" on a bill (PDF p.7, bill sharing). The app sends the bill PDF with the call; this
+ * function keeps a copy in Storage at bills/{invoiceId}.pdf, uploads it to Meta and sends the bill template
  * with the PDF attached. A bill can be sent again; each send is its own log entry.
  */
+/** The bill PDF sent with the call, as base64. At most 2 MB, and it must be a PDF. */
+export function pdfBytes(b64: string): Buffer {
+  if (b64.length > 2.8 * 1024 * 1024) throw new HttpsError('invalid-argument', 'The bill PDF is too large.');
+  const bytes = Buffer.from(b64, 'base64');
+  if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') throw new HttpsError('invalid-argument', 'The bill PDF could not be read. Try again.');
+  return bytes;
+}
+
 export const sendBill = onCall(opts, async (req) => {
   const { uid, name: who } = await requireAccess(req, 'invoices', 2);
   const invoiceId = str(req.data?.invoiceId, 'bill');
@@ -75,9 +83,17 @@ export const sendBill = onCall(opts, async (req) => {
   const wa = await waSettings();
   if (!wa.phoneId) throw new HttpsError('failed-precondition', 'The Meta phone number ID is not set in Settings, WhatsApp.');
   const file = getStorage().bucket().file(String(inv.pdfPath ?? `bills/${invoiceId}.pdf`));
-  const [exists] = await file.exists();
-  if (!exists) throw new HttpsError('failed-precondition', 'The bill PDF has not been saved yet.');
-  const [bytes] = await file.download();
+  let bytes: Buffer;
+  if (typeof req.data?.pdf === 'string') {
+    // The app sends the PDF with the call; the server keeps a copy. No browser upload, so no Storage rules involved.
+    bytes = pdfBytes(req.data.pdf);
+    await file.save(bytes, { contentType: 'application/pdf', resumable: false });
+  } else {
+    // Older app versions upload the PDF to Storage first.
+    const [exists] = await file.exists();
+    if (!exists) throw new HttpsError('failed-precondition', 'The bill PDF has not been saved yet.');
+    [bytes] = await file.download();
+  }
   const no = String(inv.no ?? invoiceId);
   const filename = billFileName(no);
   const mediaId = await uploadPdf(wa.phoneId, bytes, filename).catch((e: Error) => {

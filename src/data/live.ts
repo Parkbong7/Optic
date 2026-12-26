@@ -35,7 +35,6 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
-import { connectStorageEmulator, getStorage, ref, uploadBytes } from 'firebase/storage';
 import { APP_CHECK_SITE_KEY, FUNCTIONS_REGION, USE_EMULATORS, firebaseConfig } from '../lib/firebase';
 import {
   MODULE_KEYS,
@@ -58,12 +57,10 @@ if (APP_CHECK_SITE_KEY && !USE_EMULATORS) {
 }
 const auth = getAuth(app);
 const db = getFirestore(app);
-const storage = getStorage(app);
 const functions = getFunctions(app, FUNCTIONS_REGION);
 if (USE_EMULATORS) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
-  connectStorageEmulator(storage, '127.0.0.1', 9199);
   connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 }
 // The sign-in is kept until the user signs out. Opening the app always starts at the PIN screen.
@@ -415,10 +412,11 @@ export const retryMessage = (messageId: string) => call('retryMessage')({ messag
 export const sendReply = async (customerId: string, text: string, reqId: string) =>
   (await call<unknown, { result: 'sent' | 'failed' | 'exists'; error?: string }>('sendReply')({ customerId, text, requestId: reqId })).data;
 
-/** Saves the bill PDF where the sendBill function reads it, then sends it on WhatsApp. */
+/** Sends the bill on WhatsApp. The PDF goes with the call; the server keeps a copy in Storage. */
 export async function sendBill(invoiceId: string, pdf: Uint8Array): Promise<string> {
-  await uploadBytes(ref(storage, `bills/${invoiceId}.pdf`), pdf, { contentType: 'application/pdf' });
-  return (await call<unknown, { result: string }>('sendBill')({ invoiceId })).data.result;
+  let bin = '';
+  for (let i = 0; i < pdf.length; i += 0x8000) bin += String.fromCharCode(...pdf.subarray(i, i + 0x8000));
+  return (await call<unknown, { result: string }>('sendBill')({ invoiceId, pdf: btoa(bin) })).data.result;
 }
 
 export const rebuildTotals = (from: string, to: string) => call('rebuildTotals')({ from, to });
