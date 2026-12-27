@@ -78,7 +78,7 @@ export interface ReminderCustomer {
   lastCheckup?: string | null;
 }
 
-export type Skip = 'opted out' | 'no checkup' | 'not due' | 'no valid phone' | 'visit booked' | 'already reminded';
+export type Skip = 'opted out' | 'no checkup' | 'not due' | 'no valid phone' | 'visit booked' | 'already reminded' | 'plan limit';
 
 export interface ReminderCheck {
   customer: ReminderCustomer;

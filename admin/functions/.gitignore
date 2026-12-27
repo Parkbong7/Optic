@@ -1,0 +1,5 @@
+node_modules
+lib
+# Holds ADMIN_EMAILS (the Google accounts allowed into the panel). Not committed.
+.env.optimize-admin
+.env.local

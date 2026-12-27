@@ -8,6 +8,8 @@ import { COL, db, type WaSettings } from './config.js';
 import { MetaError, sendTemplate, type TemplateHeader } from './meta.js';
 import { istParts, retryDate, type MsgStatus } from './rules.js';
 import { messageText } from './templates.js';
+import { countUsage, shopPlan, usageIn } from './plan.js';
+import { blockReason, paused } from './planRules.js';
 
 /** reply: a message the customer wrote; chat: a typed answer from the shop. */
 export type MsgKind = 'reminder' | 'pickup' | 'bill' | 'reply' | 'chat';
@@ -49,9 +51,14 @@ export type NewMessage = Pick<MessageDoc, 'cust' | 'kind' | 'type' | 'to' | 'tem
   header?: TemplateHeader | null;
 };
 
+/** Not sent because of the shop's plan (limit used up, feature not in the plan, or paused). */
+export class PlanBlocked extends Error {}
+
 /**
  * Creates the message document under a fixed ID and sends it.
  * Returns 'exists' without sending when a message with that ID was already created.
+ * Throws PlanBlocked, without creating anything, when the shop's plan does not allow it now,
+ * so the same message can still go out once the limit resets.
  */
 export async function createAndSend(id: string, m: NewMessage, wa: WaSettings): Promise<'sent' | 'failed' | 'exists'> {
   const ref = messagesCol().doc(id);
@@ -73,12 +80,18 @@ export async function createAndSend(id: string, m: NewMessage, wa: WaSettings): 
     createdAt: now,
     updatedAt: now,
   };
-  try {
-    await ref.create(doc);
-  } catch (e) {
-    if ((e as { code?: number }).code === 6 /* ALREADY_EXISTS */) return 'exists';
-    throw e;
-  }
+  const plan = await shopPlan();
+  const outcome = await db.runTransaction(async (tx) => {
+    if ((await tx.get(ref)).exists) return 'exists' as const;
+    const { day, month } = await usageIn(tx, doc.date);
+    const reason = blockReason(plan, m.kind, day, month);
+    if (reason) return reason;
+    tx.create(ref, doc);
+    if (m.kind !== 'reply') countUsage(tx, m.kind, doc.date);
+    return 'created' as const;
+  });
+  if (outcome === 'exists') return 'exists';
+  if (outcome !== 'created') throw new PlanBlocked(outcome);
   return deliver(ref, wa);
 }
 
@@ -89,6 +102,8 @@ const CLAIM_MS = 5 * 60 * 1000;
  * the same document at once.
  */
 export async function deliver(ref: DocumentReference, wa: WaSettings): Promise<'sent' | 'failed' | 'exists'> {
+  // A paused subscription leaves the message as it is; the daily retry picks it up after a restart.
+  if (paused(await shopPlan())) return 'exists';
   const today = istParts(new Date()).date;
   const claimed = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);

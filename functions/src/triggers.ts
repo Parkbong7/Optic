@@ -6,7 +6,7 @@
 import { logger } from 'firebase-functions';
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { COL, REGION, WHATSAPP_TOKEN, company, db, waSettings } from './config.js';
-import { createAndSend } from './messages.js';
+import { PlanBlocked, audit, createAndSend } from './messages.js';
 import { addMonths, waPhone } from './rules.js';
 import { pickupParams } from './templates.js';
 
@@ -59,7 +59,11 @@ export const onLensOrderReady = onDocumentUpdated(
         by: 'system',
       },
       wa,
-    );
+    ).catch(async (e) => {
+      if (!(e instanceof PlanBlocked)) throw e;
+      await audit('WhatsApp', `Glasses-ready message not sent: ${e.message}`, String(c.name ?? custId));
+      return 'blocked' as const;
+    });
     logger.info('Pickup message', { order: event.params.id, result });
   },
 );

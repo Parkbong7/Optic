@@ -1,0 +1,54 @@
+@import 'tailwindcss';
+
+/* Same design tokens as the shop app (src/index.css). */
+@theme {
+  --font-sans: Figtree, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --color-navy: #0a1d47;
+  --color-navy2: #132c63;
+  --color-blue: #1d4ed8;
+  --color-blue-hover: #173fb0;
+  --color-blue2: #e8effd;
+  --color-line: #d9e2f2;
+  --color-line2: #e9eef7;
+  --color-ink: #0f1c36;
+  --color-mute: #54627e;
+  --color-wash: #f3f6fc;
+  --color-ok: #0f7a4d;
+  --color-okb: #e0f5ea;
+  --color-warn: #8f5200;
+  --color-warnb: #fdf0d5;
+  --color-bad: #b42318;
+  --color-badb: #fde8e6;
+  --color-vio: #6237b5;
+  --color-viob: #efe8fc;
+  --color-greyb: #e9edf4;
+  --color-teal: #0b6680;
+  --color-tealb: #dcf3f8;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-wash text-ink antialiased;
+    font-size: 15px;
+  }
+  h1 {
+    @apply text-2xl font-bold tracking-tight;
+  }
+  h2 {
+    @apply text-lg font-bold;
+  }
+  input,
+  select,
+  textarea {
+    @apply w-full rounded-[9px] border border-line bg-white px-3 py-2 outline-none focus:border-blue focus:ring-2 focus:ring-blue2;
+  }
+  input[type='checkbox'] {
+    @apply size-4 w-auto accent-blue;
+  }
+}

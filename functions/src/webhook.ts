@@ -8,6 +8,7 @@ import { logger } from 'firebase-functions';
 import { onRequest } from 'firebase-functions/v2/https';
 import { COL, REGION, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN, db } from './config.js';
 import { audit, messagesCol, type MessageDoc } from './messages.js';
+import { countUsage } from './plan.js';
 import { META_STATUS, istParts, isStopReply, nextStatus, retryDate, validSignature, type MsgStatus } from './rules.js';
 
 interface MetaStatus {
@@ -129,6 +130,7 @@ async function onInbound(m: MetaInbound) {
         by: 'customer',
       };
       tx.create(logRef, log);
+      countUsage(tx, 'reply', date);
       return true;
     });
     if (fresh && stop) await audit('WhatsApp', 'Customer opted out by STOP reply', String(c.get('name') ?? c.id));

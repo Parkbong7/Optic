@@ -6,7 +6,9 @@ import { Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { COL, REGION, TIME_ZONE, WHATSAPP_TOKEN, company, db, waSettings, type WaSettings } from './config.js';
-import { createAndSend, deliver, markSkipped, messagesCol, type MessageDoc } from './messages.js';
+import { PlanBlocked, createAndSend, deliver, markSkipped, messagesCol, type MessageDoc } from './messages.js';
+import { shopPlan } from './plan.js';
+import { featureOn, paused } from './planRules.js';
 import {
   OPEN_APPT_STATUSES,
   istParts,
@@ -53,7 +55,9 @@ export async function remindCustomer(
     openVisitDates: reminded ? [] : await openVisitDates(custId, today),
   });
   if (skip) return skip;
-  const result = await createAndSend(
+  let result: Awaited<ReturnType<typeof createAndSend>>;
+  try {
+    result = await createAndSend(
     id,
     {
       cust: custId,
@@ -67,6 +71,10 @@ export async function remindCustomer(
     },
     wa,
   );
+  } catch (e) {
+    if (e instanceof PlanBlocked) return 'plan limit';
+    throw e;
+  }
   return result === 'exists' ? 'already reminded' : result;
 }
 
@@ -112,6 +120,9 @@ export async function runReminders(by: string, now = new Date()): Promise<RunSum
   const { date: today } = istParts(now);
   const summary: RunSummary = { date: today, sent: 0, failed: 0, skipped: {}, retried: 0 };
   if (!wa.on) return summary;
+  // Not in the plan, or the subscription is paused: nothing to send or retry today.
+  const plan = await shopPlan();
+  if (paused(plan) || !featureOn(plan, 'reminders')) return summary;
 
   summary.retried = await retryFailed(wa, today);
 
@@ -127,6 +138,8 @@ export async function runReminders(by: string, now = new Date()): Promise<RunSum
       if (r === 'sent') summary.sent++;
       else if (r === 'failed') summary.failed++;
       else summary.skipped[r] = (summary.skipped[r] ?? 0) + 1;
+      // This month's reminders are used up: the rest wait for next month.
+      if (r === 'plan limit') break;
     } catch (e) {
       summary.failed++;
       logger.error('Reminder error', { cust: doc.id, error: String(e) });

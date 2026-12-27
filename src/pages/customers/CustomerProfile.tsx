@@ -7,6 +7,7 @@ import { Button, Card, Empty, KPI_CELL, PageHeader, Pill, STATUS_TONE, Status, T
 import { Table } from '../../components/ui/forms';
 import { orderNo } from '../../data/store';
 import { TrendChart } from '../../components/charts/Charts';
+import { featureOn } from '../../lib/plan';
 import { EyeCard } from '../../components/eye/EyeCard';
 import { InvoiceModal } from '../invoices/InvoiceModal';
 import { CustomerFormModal } from './CustomerForm';
@@ -155,18 +156,24 @@ export function CustomerProfile() {
             </div>
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
               <Card title="Power change by visit">
-                <TrendChart
-                  kind="line"
-                  label="Spherical equivalent of both eyes by visit"
-                  height={210}
-                  data={powerSeries.map((p) => ({ label: p.label, right: p.right, left: p.left }))}
-                  series={[
-                    { key: 'right', name: 'Right eye', color: '#1d4ed8' },
-                    { key: 'left', name: 'Left eye', color: '#0891b2' },
-                  ]}
-                  format={pw}
-                />
-                <p className="mt-2 text-sm text-mute">Sphere plus half of cylinder, in dioptres.</p>
+                {featureOn(s.plan, 'history') ? (
+                  <>
+                    <TrendChart
+                      kind="line"
+                      label="Spherical equivalent of both eyes by visit"
+                      height={210}
+                      data={powerSeries.map((p) => ({ label: p.label, right: p.right, left: p.left }))}
+                      series={[
+                        { key: 'right', name: 'Right eye', color: '#1d4ed8' },
+                        { key: 'left', name: 'Left eye', color: '#0891b2' },
+                      ]}
+                      format={pw}
+                    />
+                    <p className="mt-2 text-sm text-mute">Sphere plus half of cylinder, in dioptres.</p>
+                  </>
+                ) : (
+                  <p className="py-6 text-center text-mute">The power change chart comes with the Standard and Pro plans. Contact Optimize to upgrade.</p>
+                )}
               </Card>
               <Card title="Eye condition tracker">{conditionsTable}</Card>
             </div>

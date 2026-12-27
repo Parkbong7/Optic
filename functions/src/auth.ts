@@ -14,6 +14,8 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { requireAccess, requireSignedIn, requireSuperAdmin } from './access.js';
 import { BRANCH, COL, PIN_PEPPER, REGION, SETUP_CODE, db } from './config.js';
 import { audit } from './messages.js';
+import { shopPlan } from './plan.js';
+import { staffBlock } from './planRules.js';
 import { ADMIN_ROLE, DEFAULT_ROLES, SUPER_ROLE, attempt, deviceCode, hashPin, isDeviceId, isPin, pinMatches, type PinRecord } from './pin.js';
 
 const appCheck = process.env.ENFORCE_APP_CHECK === 'true';
@@ -330,6 +332,7 @@ export const saveUser = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): 
   const pin = d.pin ? newPin(d.pin) : null;
 
   const ref = id ? users().doc(id) : users().doc();
+  const plan = await shopPlan();
   const check = async (tx: FirebaseFirestore.Transaction) => {
     const [all, roleDoc, existing, oldPin] = await Promise.all([tx.get(users()), tx.get(db.collection(COL.roles).doc(role)), tx.get(ref), tx.get(pins().doc(ref.id))]);
     if (!roleDoc.exists) throw new HttpsError('invalid-argument', 'This role does not exist.');
@@ -339,6 +342,11 @@ export const saveUser = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): 
     if (others.some((u) => u.get('email') === email)) throw new HttpsError('already-exists', 'Another user has this email.');
     const supers = others.filter((u) => u.get('active') && u.get('role') === SUPER_ROLE).length + (active && role === SUPER_ROLE ? 1 : 0);
     if (supers === 0) throw new HttpsError('failed-precondition', 'Keep at least one active Super admin.');
+    // Plan limit on staff logins. The software owner's own login (Super admin) is not counted.
+    const staff = others.filter((u) => u.get('active') && u.get('role') !== SUPER_ROLE).length + (active && role !== SUPER_ROLE ? 1 : 0);
+    const wasCounted = existing.exists && existing.get('active') && existing.get('role') !== SUPER_ROLE;
+    const over = !wasCounted && staffBlock(plan, staff);
+    if (over) throw new HttpsError('resource-exhausted', over);
     if (!oldPin.exists && !pin) throw new HttpsError('invalid-argument', 'Enter a PIN for this user.');
     return String(existing.get('email') ?? '');
   };

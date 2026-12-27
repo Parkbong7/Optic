@@ -1,0 +1,27 @@
+rules_version = '2';
+
+// Optimize CRM admin panel. Only Optimize admins (Google accounts listed in the functions'
+// ADMIN_EMAILS, given the `admin` claim by the claimAdmin function) read or change anything.
+// Shop data never lives here: each shop has its own Firebase project.
+
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function admin() { return request.auth != null && request.auth.token.admin == true; }
+
+    match /plans/{id} {
+      allow read, write: if admin();
+    }
+    match /tenants/{id} {
+      allow read, create, update: if admin();
+      // A shop is cancelled, never deleted, so its history and payments stay.
+      allow delete: if false;
+    }
+    match /payments/{id} {
+      allow read, create: if admin();
+      allow update, delete: if false;
+    }
+    match /{other=**} {
+      allow read, write: if false;
+    }
+  }
+}

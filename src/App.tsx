@@ -10,6 +10,8 @@ import { Button } from './components/ui/primitives';
 import { useAccess } from './hooks/useAccess';
 import { currentUser, onDataError, sessionStatus, useDb } from './data/store';
 import { firstAllowed } from './lib/permissions';
+import { MODULE_FEATURE, featureOn } from './lib/plan';
+import { PlanLocked } from './components/PlanNotice';
 import type { Level, ModuleKey } from './types';
 
 /** Lazy-load one named export of a module. */
@@ -60,6 +62,9 @@ function Guard({ module, level = 1, children }: { module: ModuleKey; level?: Lev
       </div>
     );
   }
+  // Not in the shop's Optimize CRM plan: the screen stays in the menu but shows how to upgrade.
+  const feature = MODULE_FEATURE[module];
+  if (feature && !featureOn(s.plan, feature)) return <PlanLocked s={s} feature={feature} />;
   return <>{children}</>;
 }
 

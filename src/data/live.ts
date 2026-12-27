@@ -50,6 +50,8 @@ import {
   type WaSettings,
 } from '../types';
 import type { LoginResult } from './store';
+import { planOf, usageOf } from '../lib/plan';
+import { today as localToday } from '../lib/format';
 
 const app = initializeApp(firebaseConfig);
 if (APP_CHECK_SITE_KEY && !USE_EMULATORS) {
@@ -532,6 +534,17 @@ export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'mast
           for (const k of WA_KEYS) if (d[k] !== undefined) (wa as Record<string, unknown>)[k] = d[k];
           h.apply({ wa });
         },
+        quiet,
+      ),
+      // Optimize CRM subscription and today's WhatsApp counters (written by the admin panel and the server).
+      onSnapshot(
+        doc(db, 'settings/plan'),
+        (s) => h.apply({ plan: planOf(s.data()) }),
+        quiet,
+      ),
+      onSnapshot(
+        doc(db, 'usage', localToday()),
+        (s) => h.apply({ usage: usageOf(s.data()) }),
         quiet,
       ),
       onSnapshot(

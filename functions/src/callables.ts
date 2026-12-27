@@ -6,7 +6,9 @@ import { getStorage } from 'firebase-admin/storage';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { requireAccess } from './access.js';
 import { COL, REGION, WHATSAPP_TOKEN, company, db, waSettings } from './config.js';
-import { audit, createAndSend, deliver, messagesCol, type MessageDoc } from './messages.js';
+import { PlanBlocked, audit, createAndSend, deliver, messagesCol, type MessageDoc } from './messages.js';
+import { assertCanSend, countUsageNow, shopPlan } from './plan.js';
+import { PAUSED_TEXT, paused } from './planRules.js';
 import { MetaError, sendText, uploadPdf } from './meta.js';
 import { runReminders, remindCustomer } from './reminders.js';
 import { istParts, waPhone } from './rules.js';
@@ -24,6 +26,7 @@ export const runRemindersNow = onCall({ ...opts, timeoutSeconds: 540 }, async (r
   const { uid, name: who } = await requireAccess(req, 'whatsapp', 2);
   const wa = await waSettings();
   if (!wa.on) throw new HttpsError('failed-precondition', 'Turn the reminder on first.');
+  await assertCanSend('reminder');
   const summary = await runReminders(uid);
   await audit(who, 'Reminders run by hand', `${summary.sent} sent, ${summary.failed} failed`);
   return summary;
@@ -35,6 +38,7 @@ export const sendReminderNow = onCall(opts, async (req) => {
   const custId = str(req.data?.customerId, 'customer');
   const snap = await db.collection(COL.customers).doc(custId).get();
   if (!snap.exists) throw new HttpsError('not-found', 'Customer not found.');
+  await assertCanSend('reminder');
   const result = await remindCustomer(custId, snap.data() ?? {}, await waSettings(), await company(), istParts(new Date()).date, uid);
   if (result === 'sent' || result === 'failed') await audit(who, `Reminder ${result}`, String(snap.get('name') ?? custId));
   return { result };
@@ -50,6 +54,7 @@ export const retryMessage = onCall(opts, async (req) => {
   if (m.kind === 'chat') throw new HttpsError('failed-precondition', 'Type the reply again in the chat.');
   const c = (await db.collection(COL.customers).doc(m.cust).get()).data();
   if (!c?.optIn) throw new HttpsError('failed-precondition', 'This customer has opted out.');
+  if (paused(await shopPlan())) throw new HttpsError('resource-exhausted', PAUSED_TEXT);
   const result = await deliver(ref, await waSettings());
   await audit(who, 'Message tried again', m.type);
   return { result };
@@ -82,6 +87,7 @@ export const sendBill = onCall(opts, async (req) => {
 
   const wa = await waSettings();
   if (!wa.phoneId) throw new HttpsError('failed-precondition', 'The Meta phone number ID is not set in Settings, WhatsApp.');
+  await assertCanSend('bill');
   const file = getStorage().bucket().file(String(inv.pdfPath ?? `bills/${invoiceId}.pdf`));
   let bytes: Buffer;
   if (typeof req.data?.pdf === 'string') {
@@ -114,7 +120,9 @@ export const sendBill = onCall(opts, async (req) => {
       by: uid,
     },
     wa,
-  );
+  ).catch((e) => {
+    throw e instanceof PlanBlocked ? new HttpsError('resource-exhausted', e.message) : e;
+  });
   await audit(who, result === 'sent' ? 'Bill sent on WhatsApp' : 'Bill WhatsApp send failed', no);
   return { result };
 });
@@ -134,6 +142,7 @@ export const sendReply = onCall(opts, async (req) => {
   const text = typeof req.data?.text === 'string' ? req.data.text.trim() : '';
   if (!text) throw new HttpsError('invalid-argument', 'Type a message first.');
   if (text.length > 4000) throw new HttpsError('invalid-argument', 'The message is too long. Keep it under 4,000 characters.');
+  await assertCanSend('chat');
 
   const wa = await waSettings();
   if (!wa.phoneId) throw new HttpsError('failed-precondition', 'The Meta phone number ID is not set in Settings, WhatsApp.');
@@ -179,6 +188,7 @@ export const sendReply = onCall(opts, async (req) => {
     if ((e as { code?: number }).code === 6 /* ALREADY_EXISTS */) return { result: 'exists' as const };
     throw e;
   }
+  await countUsageNow('chat', date);
   const name = String((await db.collection(COL.customers).doc(custId).get()).get('name') ?? custId);
   try {
     const metaId = await sendText(wa.phoneId, last.to, text);

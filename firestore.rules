@@ -30,11 +30,12 @@ service cloud.firestore {
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
     // ---------- settings: company, billing and WhatsApp options (one document per topic) ----------
+    // settings/plan is the Optimize CRM subscription, written only by the Optimize admin panel.
     match /settings/{topic} {
       allow read: if active();
-      allow create: if can('setup', 2)
+      allow create: if can('setup', 2) && topic != 'plan'
         && !request.resource.data.keys().hasAny(['lastRunDate', 'lastRunAt', 'lastRunSummary']);
-      allow update: if (can('setup', 2) && !changed().hasAny(['lastRunDate', 'lastRunAt', 'lastRunSummary']))
+      allow update: if (can('setup', 2) && topic != 'plan' && !changed().hasAny(['lastRunDate', 'lastRunAt', 'lastRunSummary']))
         // The WhatsApp page's on/off switch needs only WhatsApp edit rights.
         || (topic == 'whatsapp' && can('whatsapp', 2) && changed().hasOnly(['on']));
       allow delete: if false;
@@ -191,6 +192,12 @@ service cloud.firestore {
     }
     match /dailyTotals/{date} {
       allow read: if can('reports', 1) || can('dashboard', 1);
+      allow write: if false;
+    }
+
+    // ---------- WhatsApp usage counters for the plan limits: written only by Cloud Functions ----------
+    match /usage/{id} {
+      allow read: if active();
       allow write: if false;
     }
 

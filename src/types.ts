@@ -1,5 +1,7 @@
 // Domain types. Mirrors the collections in the Plan PDF (p.5) and the reference demo.
 
+import type { ShopPlan, Usage } from './lib/plan';
+
 export const MODULE_KEYS = [
   'dashboard',
   'customers',
@@ -327,4 +329,8 @@ export interface DbState {
   msgs: Msg[];
   audit: AuditEntry[];
   cart: Cart | null;
+  /** Optimize CRM subscription (settings/plan). Missing = no plan limits (demo, older shops). */
+  plan?: ShopPlan | null;
+  /** Today's WhatsApp counters (usage/YYYY-MM-DD). */
+  usage?: Usage | null;
 }

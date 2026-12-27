@@ -165,6 +165,16 @@ describe('settings and masters', () => {
   it('settings cannot be deleted', async () => {
     await assertFails(deleteDoc(doc(as('admin'), 'settings/company')));
   });
+  it('the subscription plan is read by the shop but changed only by the Optimize admin panel', async () => {
+    await assertSucceeds(getDoc(doc(as('staff'), 'settings/plan')));
+    await assertFails(setDoc(doc(as('super'), 'settings/plan'), { plan: 'pro', msgsPerDay: null }));
+    await assertFails(setDoc(doc(as('admin'), 'settings/plan'), { plan: 'pro' }));
+  });
+  it('usage counters are read-only', async () => {
+    await assertSucceeds(getDoc(doc(as('staff'), 'usage/2026-12-27')));
+    await assertFails(setDoc(doc(as('super'), 'usage/2026-12-27'), { bill: 0 }));
+    await assertFails(getDoc(doc(anon(), 'usage/2026-12-27')));
+  });
 });
 
 describe('devices', () => {

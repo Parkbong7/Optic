@@ -10,6 +10,8 @@ import { useAccess } from '../../hooks/useAccess';
 import { addDays, fmtDate, time12, today } from '../../lib/format';
 import { dueList, latestExam, nextDue, renderTemplate } from '../../lib/domain';
 import { Chats } from './Chats';
+import { featureOn } from '../../lib/plan';
+import { PlanLocked } from '../../components/PlanNotice';
 
 const TABS = ['Due now', 'Upcoming', 'Chats', 'Message log', 'Opted out'] as const;
 type TabName = (typeof TABS)[number];
@@ -18,7 +20,10 @@ export function WhatsAppPage() {
   const s = useDb();
   const { can } = useAccess();
   const toast = useToast();
-  const [tab, setTab] = useState<TabName>('Due now');
+  // Optimize CRM plan: reminders and Chats come with Standard and Pro.
+  const remindersOn = featureOn(s.plan, 'reminders');
+  const chatsOn = featureOn(s.plan, 'chats');
+  const [tab, setTab] = useState<TabName>(remindersOn ? 'Due now' : 'Message log');
   const [chatWith, setChatWith] = useState<string | null>(null);
   const openChat = (cust: string) => {
     setChatWith(cust);
@@ -51,11 +56,14 @@ export function WhatsAppPage() {
             Every day at {time12(s.wa.time)} the system finds customers whose last checkup was {s.wa.months} months ago and sends
             this message once. A new checkup starts the count again.
           </p>
+          {!remindersOn && (
+            <p className="mt-3 font-semibold text-blue">Checkup reminders come with the Standard and Pro plans. Contact Optimize to upgrade.</p>
+          )}
           <div className="mt-3.5 flex flex-wrap gap-2 max-sm:[&>*]:grow">
-            <Button disabled={!canEdit} onClick={() => setWaOn(!s.wa.on)}>{s.wa.on ? 'Turn off' : 'Turn on'}</Button>
+            <Button disabled={!canEdit || !remindersOn} onClick={() => setWaOn(!s.wa.on)}>{s.wa.on ? 'Turn off' : 'Turn on'}</Button>
             <AsyncButton
               variant="primary"
-              disabled={!canEdit}
+              disabled={!canEdit || !remindersOn}
               busyText="Sending reminders…"
               onClick={() => {
                 if (!s.wa.on) return toast.show('Turn the reminder on first.');
@@ -84,7 +92,9 @@ export function WhatsAppPage() {
 
       <Tabs value={tab} options={TABS} onChange={setTab} label="WhatsApp sections" />
       <Card>
-        {tab === 'Due now' && (
+        {!remindersOn && (tab === 'Due now' || tab === 'Upcoming') && <PlanLocked s={s} feature="reminders" />}
+        {!chatsOn && tab === 'Chats' && <PlanLocked s={s} feature="chats" />}
+        {remindersOn && tab === 'Due now' && (
           <Table
             heads={['Customer', 'Last checkup', 'Due since', '']}
             rows={due.map((c) => [
@@ -100,14 +110,14 @@ export function WhatsAppPage() {
             empty="Everyone due has a reminder."
           />
         )}
-        {tab === 'Upcoming' && (
+        {remindersOn && tab === 'Upcoming' && (
           <Table
             heads={['Customer', 'Last checkup', 'Reminder goes on']}
             rows={upcoming.map((c) => [<CustomerLink id={c.id} />, fmtDate(latestExam(s, c.id)?.date ?? ''), fmtDate(nextDue(s, c.id))])}
             empty="No reminders in the next 45 days."
           />
         )}
-        {tab === 'Chats' && <Chats s={s} selected={chatWith} onSelect={(c) => setChatWith(c || null)} canReply={canEdit} />}
+        {chatsOn && tab === 'Chats' && <Chats s={s} selected={chatWith} onSelect={(c) => setChatWith(c || null)} canReply={canEdit} />}
         {tab === 'Message log' && (
           <Table
             heads={[{ label: 'Date', phone: 'sub' }, { label: 'Customer', phone: 'title' }, { label: 'Message', phone: 'sub' }, 'Status', { label: 'Note', phone: 'sub' }, '']}

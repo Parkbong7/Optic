@@ -11,6 +11,8 @@ import { MODULES, hasAccess, type ModuleDef } from '../../lib/permissions';
 import { currentRole, currentUser, isLive, lockApp, logout, useDb } from '../../data/store';
 import { dueList } from '../../lib/domain';
 import type { DbState, ModuleKey } from '../../types';
+import { moduleOn } from '../../lib/plan';
+import { PlanBanner, PlanTag } from '../PlanNotice';
 
 function Logo({ s, className }: { s: DbState; className: string }) {
   return s.company.logo ? (
@@ -54,6 +56,7 @@ function Nav({ s }: { s: DbState }) {
         >
           <Icon name={m.icon} />
           <span className="flex-1">{m.label}</span>
+          {!moduleOn(s.plan, m.key) && <PlanTag />}
           {badges[m.key] ? (
             <b className="rounded-full bg-blue px-2 text-[13px] font-bold text-white">{badges[m.key]}</b>
           ) : null}
@@ -250,6 +253,7 @@ export function AppShell() {
 
       <div className="min-w-0">
         <main className="mx-auto max-w-[1440px] px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-6 md:pb-16 lg:px-9">
+          <PlanBanner s={s} />
           <Outlet />
           <p className="mt-7 text-[13px] text-mute max-md:text-center max-md:text-xs">
             {isLive
