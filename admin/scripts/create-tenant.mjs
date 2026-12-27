@@ -150,7 +150,8 @@ async function main() {
 ${t.name} is live.
 
 Shop app:      ${appUrl}
-Setup code:    ${setupCode}   (give it to the owner once; it is typed on the first-time setup screen)
+Setup code:    ${setupCode}   (type it on the app's first-time setup screen to make your Super admin login,
+               then add the shop owner as Admin in Settings, Users)
 
 The admin panel sends the ${t.plan} plan to the shop within a minute.
 

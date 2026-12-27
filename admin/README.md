@@ -84,7 +84,8 @@ live shop, so do it after the test project works.
    project, links billing, switches on the APIs, Firestore (Mumbai), Storage, Email/Password sign-in,
    sets the secrets, builds and deploys the shop app, sets the sign-in permission, gives the panel
    access, and marks the shop live. It prints the **shop app address** and a **setup code**.
-3. Give the owner the address and setup code. On the first-time setup screen they make the first login.
+3. Open the address, type the setup code on the first-time setup screen and make **your** Super admin
+   login. Then, in Settings, add the shop owner's login with the role **Admin** and approve their devices.
 4. If a step fails, fix what it says and run the same command again; finished steps are skipped.
 
 ## Updating every shop
