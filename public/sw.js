@@ -28,7 +28,8 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          // Only the app itself is the offline copy; plain pages such as /privacy.html are not.
+          if (res.ok && !url.pathname.endsWith('.html')) {
             const copy = res.clone();
             caches.open(CACHE).then((c) => c.put('/', copy));
           }
