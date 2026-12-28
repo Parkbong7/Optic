@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { AsyncButton, Card, Field, PageHeader, Pill, Stat, Table } from '../components/ui';
+import { WhatsappSwitch } from '../components/WhatsappSwitch';
 import { Loading } from '../components/Glasses';
 import {
   WALLET_KINDS,
@@ -71,17 +72,18 @@ export function WalletPage() {
       <div className="grid gap-4">
         <Card title="Shops">
           <Table
-            heads={['Shop', 'WhatsApp number ID', 'Added', 'Used in total', 'Used this month', 'Balance', 'Bills left (about)', 'Status', 'Updated']}
+            heads={['Shop', 'WhatsApp number ID', 'Messages', 'Added', 'Used in total', 'Used this month', 'Balance', 'Bills left (about)', 'Status', 'Updated']}
             rows={rows.map(({ t, w }) => {
               const name = (
                 <Link to={`/shops/${t.id}?tab=balance`} className="font-semibold text-blue hover:underline">
                   {t.name}
                 </Link>
               );
-              if (!w) return [name, <NumberId t={t} all={shops} />, '-', '-', '-', '-', '-', <Pill>Not started</Pill>, '-'];
+              if (!w) return [name, <NumberId t={t} all={shops} />, <WhatsappSwitch t={t} />, '-', '-', '-', '-', '-', <Pill>Not started</Pill>, '-'];
               return [
                 name,
                 <NumberId t={t} all={shops} />,
+                <WhatsappSwitch t={t} />,
                 money(w.added),
                 money(w.spent),
                 money(w.months[month] ?? 0),
@@ -170,7 +172,10 @@ export function WalletTab({ t }: { t: Tenant }) {
   return (
     <div className="grid gap-4">
       <Card title="Connected WhatsApp number">
-        <NumberId t={t} all={tenants.data} />
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <NumberId t={t} all={tenants.data} />
+          <WhatsappSwitch t={t} />
+        </div>
         <p className="mt-2 text-[13px] text-mute">Meta's phone number ID. It is the same as in WhatsApp Manager → Phone numbers. The balance below is for this number's Meta account.</p>
       </Card>
       {w && (

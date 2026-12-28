@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { AsyncButton, Button, Card, PageHeader, StatusPill, Table } from '../components/ui';
+import { WhatsappSwitch } from '../components/WhatsappSwitch';
 import { Loading } from '../components/Glasses';
 import { STATUS_LABEL, TENANT_STATUSES, fmtDate, fmtWhen, limitOf, refreshShop, usePlans, useTenants, type TenantStatus } from '../lib/data';
 
@@ -41,7 +42,7 @@ export function ShopsPage() {
           </select>
         </div>
         <Table
-          heads={['Shop', 'Plan', 'Status', 'Renews / trial ends', 'Messages today', 'Reminders this month', 'Staff', 'Last active', '']}
+          heads={['Shop', 'Plan', 'Status', 'WhatsApp', 'Renews / trial ends', 'Messages today', 'Reminders this month', 'Staff', 'Last active', '']}
           rows={list.map((t) => {
             const p = plans.data.find((x) => x.id === t.plan);
             const s = t.stats;
@@ -57,6 +58,7 @@ export function ShopsPage() {
               </div>,
               p?.name ?? t.plan,
               <StatusPill status={t.status} />,
+              <WhatsappSwitch t={t} />,
               t.status === 'trial' ? `Trial to ${fmtDate(t.trialEnds)}` : fmtDate(t.renewsOn),
               s ? `${s.today.bill + s.today.pickup} / ${daily ?? '∞'}` : '-',
               s ? `${s.month.reminder} / ${rem ?? '∞'}` : '-',

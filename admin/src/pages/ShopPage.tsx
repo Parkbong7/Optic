@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { WalletTab } from './WalletPage';
 import { AsyncButton, Button, Card, Field, Meter, PageHeader, Pill, Stat, StatusPill, Table, Tabs } from '../components/ui';
+import { WhatsappSwitch } from '../components/WhatsappSwitch';
 import { Loading } from '../components/Glasses';
 import {
   FEATURE_LABEL,
@@ -168,6 +169,8 @@ function Overview({ t, plan }: { t: Tenant; plan: PlanTemplate | undefined }) {
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
             <dt className="text-mute">Firebase project</dt>
             <dd className="break-all">{t.projectId || '-'}</dd>
+            <dt className="text-mute">WhatsApp messages</dt>
+            <dd><WhatsappSwitch t={t} /></dd>
             <dt className="text-mute">WhatsApp number</dt>
             <dd>{!s ? '-' : s.phoneIdSet ? <Pill tone="ok">Connected</Pill> : <Pill tone="warn">Phone ID not set</Pill>}</dd>
             <dt className="text-mute">Checkup reminders</dt>

@@ -115,6 +115,8 @@ export interface Tenant {
   renewsOn: string | null;
   limits: LimitOverrides;
   notes: string;
+  /** true: this shop's outgoing WhatsApp messages are switched off. Missing = on. */
+  whatsappOff?: boolean;
   /** Firebase web config of the shop project, saved by the create and link scripts; used by deploy-all. */
   webConfig?: Record<string, string> | null;
   /** ISO time the create or link script gave the admin panel access to the shop project. */
@@ -141,8 +143,10 @@ export interface Payment {
   note: string;
 }
 
+export const whatsappOn = (t: Pick<Tenant, 'whatsappOff'>): boolean => t.whatsappOff !== true;
+
 /** What settings/plan in the shop project should hold for this shop. */
-export function shopPlanDoc(t: Pick<Tenant, 'plan' | 'status' | 'limits'>, p: PlanTemplate) {
+export function shopPlanDoc(t: Pick<Tenant, 'plan' | 'status' | 'limits' | 'whatsappOff'>, p: PlanTemplate) {
   const pick = (k: keyof LimitOverrides) => (t.limits && k in t.limits && t.limits[k] !== undefined ? (t.limits[k] as number | null) : p[k]);
   const status = t.status === 'setting-up' ? 'trial' : t.status;
   return {
@@ -152,6 +156,7 @@ export function shopPlanDoc(t: Pick<Tenant, 'plan' | 'status' | 'limits'>, p: Pl
     msgsPerDay: pick('msgsPerDay'),
     remindersPerMonth: pick('remindersPerMonth'),
     staff: pick('staff'),
+    whatsapp: whatsappOn(t),
     features: { ...p.features },
   };
 }

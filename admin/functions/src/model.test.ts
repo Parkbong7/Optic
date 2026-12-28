@@ -33,8 +33,10 @@ describe('shopPlanDoc', () => {
       msgsPerDay: 100,
       remindersPerMonth: 0,
       staff: 2,
+      whatsapp: true,
       features: basic.features,
     });
+    expect(shopPlanDoc(shop({ whatsappOff: true }), standard).whatsapp).toBe(false);
     expect(shopPlanDoc(shop(), standard).features.reminders).toBe(true);
     expect(basic.features.reminders).toBe(false);
   });

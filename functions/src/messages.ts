@@ -9,7 +9,7 @@ import { MetaError, sendTemplate, type TemplateHeader } from './meta.js';
 import { istParts, retryDate, type MsgStatus } from './rules.js';
 import { messageText } from './templates.js';
 import { countUsage, shopPlan, usageIn } from './plan.js';
-import { blockReason, paused } from './planRules.js';
+import { blockReason, stopReason } from './planRules.js';
 
 /** reply: a message the customer wrote; chat: a typed answer from the shop. */
 export type MsgKind = 'reminder' | 'pickup' | 'bill' | 'reply' | 'chat';
@@ -51,7 +51,7 @@ export type NewMessage = Pick<MessageDoc, 'cust' | 'kind' | 'type' | 'to' | 'tem
   header?: TemplateHeader | null;
 };
 
-/** Not sent because of the shop's plan (limit used up, feature not in the plan, or paused). */
+/** Not sent because of the shop's plan (limit used up, feature not in the plan, paused, or WhatsApp switched off). */
 export class PlanBlocked extends Error {}
 
 /**
@@ -102,8 +102,8 @@ const CLAIM_MS = 5 * 60 * 1000;
  * the same document at once.
  */
 export async function deliver(ref: DocumentReference, wa: WaSettings): Promise<'sent' | 'failed' | 'exists'> {
-  // A paused subscription leaves the message as it is; the daily retry picks it up after a restart.
-  if (paused(await shopPlan())) return 'exists';
+  // A paused subscription, or WhatsApp switched off, leaves the message as it is; the daily retry picks it up later.
+  if (stopReason(await shopPlan())) return 'exists';
   const today = istParts(new Date()).date;
   const claimed = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);

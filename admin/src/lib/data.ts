@@ -209,6 +209,8 @@ export const updateShop = (id: string, patch: Partial<Omit<Tenant, 'id'>>) => up
 
 export const setStatus = (id: string, status: TenantStatus) => updateShop(id, { status });
 
+export const setWhatsapp = (id: string, on: boolean) => updateShop(id, { whatsappOff: !on });
+
 export const setLimits = (id: string, limits: LimitOverrides) => updateShop(id, { limits });
 
 export interface PaymentInput {

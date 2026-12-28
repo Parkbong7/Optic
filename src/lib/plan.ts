@@ -13,6 +13,8 @@ export interface ShopPlan {
   msgsPerDay: number | null;
   remindersPerMonth: number | null;
   staff: number | null;
+  /** false: Optimize has switched this shop's WhatsApp messages off. Missing = on. */
+  whatsapp?: boolean;
   features: Partial<Record<PlanFeature, boolean>>;
 }
 
@@ -41,6 +43,7 @@ export function planOf(d: Record<string, unknown> | undefined): ShopPlan | null 
     msgsPerDay: lim(d.msgsPerDay),
     remindersPerMonth: lim(d.remindersPerMonth),
     staff: lim(d.staff),
+    whatsapp: d.whatsapp !== false,
     features,
   };
 }
@@ -53,6 +56,8 @@ export function usageOf(d: Record<string, unknown> | undefined): Usage {
 export const featureOn = (p: ShopPlan | null | undefined, f: PlanFeature): boolean => !p || p.features[f] !== false;
 
 export const isPaused = (p: ShopPlan | null | undefined): boolean => !!p && (p.status === 'suspended' || p.status === 'cancelled');
+
+export const whatsappOff = (p: ShopPlan | null | undefined): boolean => p?.whatsapp === false;
 
 /** Screens that a plan can switch off as a whole. */
 export const MODULE_FEATURE: Partial<Record<ModuleKey, PlanFeature>> = {

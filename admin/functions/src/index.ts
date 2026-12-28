@@ -118,13 +118,13 @@ async function pushPlan(id: string, t: Tenant, by: string) {
   }
 }
 
-/** A change of plan, status or limits on a shop goes to the shop's project within seconds. */
+/** A change of plan, status, limits or the WhatsApp switch on a shop goes to the shop's project within seconds. */
 export const onTenantWritten = onDocumentWritten({ document: 'tenants/{id}', region: REGION }, async (e) => {
   const after = e.data?.after.data() as Tenant | undefined;
   if (!after || !live(after)) return;
   const before = e.data?.before.data() as Tenant | undefined;
   // linkedAt changes when the link script (re)connects the project, so the plan is sent again.
-  const key = (t: Tenant | undefined) => JSON.stringify([t?.plan, t?.status, t?.limits ?? {}, t?.projectId, t?.linkedAt ?? null]);
+  const key = (t: Tenant | undefined) => JSON.stringify([t?.plan, t?.status, t?.limits ?? {}, t?.projectId, t?.linkedAt ?? null, t?.whatsappOff === true]);
   if (before && live(before) && key(before) === key(after)) return;
   await pushPlan(e.params.id, { ...after, id: e.params.id }, 'Optimize admin');
 });

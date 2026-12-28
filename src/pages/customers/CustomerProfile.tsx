@@ -12,6 +12,7 @@ import { EyeCard } from '../../components/eye/EyeCard';
 import { InvoiceModal } from '../invoices/InvoiceModal';
 import { CustomerFormModal } from './CustomerForm';
 import { CheckupFormModal } from './CheckupForm';
+import { EyeReportModal } from './EyeReportModal';
 import { useAccess } from '../../hooks/useAccess';
 import { balance, invoiceStatus } from '../../lib/billing';
 import { checkupStatus, examsOf, nextDue, trackConditions } from '../../lib/domain';
@@ -36,6 +37,7 @@ export function CustomerProfile() {
   const { s, can } = useAccess();
   const [editing, setEditing] = useState(false);
   const [checkup, setCheckup] = useState(false);
+  const [report, setReport] = useState(false);
   const [invoiceId, setInvoiceId] = useState<string | null>(null);
 
   const c = s.customers.find((x) => x.id === id);
@@ -120,6 +122,7 @@ export function CustomerProfile() {
         actions={
           <>
             {can('customers', 2) && <Button icon="user" onClick={() => setEditing(true)}>Edit</Button>}
+            {e && <Button icon="inv" onClick={() => setReport(true)}>Eye report</Button>}
             {can('appointments', 2) && (
               <Link to={`/appointments?new=${c.id}`} className="inline-flex min-h-11 items-center gap-2 rounded-[9px] border border-line bg-white px-4 font-semibold hover:border-blue hover:text-blue">
                 Book visit
@@ -264,6 +267,7 @@ export function CustomerProfile() {
 
       <CustomerFormModal open={editing} onClose={() => setEditing(false)} customer={c} />
       <CheckupFormModal open={checkup} onClose={() => setCheckup(false)} customerId={c.id} />
+      <EyeReportModal open={report} onClose={() => setReport(false)} customerId={c.id} />
       <InvoiceModal invoiceId={invoiceId} onClose={() => setInvoiceId(null)} />
     </>
   );
