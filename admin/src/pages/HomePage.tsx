@@ -3,20 +3,28 @@
 import { Link } from 'react-router';
 import { Card, PageHeader, Pill, Stat, StatusPill, Table } from '../components/ui';
 import { Loading } from '../components/Glasses';
-import { attention, inr, istDate, usePayments, usePlans, useTenants } from '../lib/data';
+import { attention, balanceOf, inr, istDate, usePayments, usePlans, useRates, useTenants, useWallets } from '../lib/data';
 
 export function HomePage() {
   const tenants = useTenants();
   const plans = usePlans();
   const payments = usePayments();
+  const wallets = useWallets();
+  const rates = useRates();
   const today = istDate();
   const month = today.slice(0, 7);
   const shops = tenants.data;
   const paying = shops.filter((t) => t.status === 'active');
   const planOf = (id: string) => plans.data.find((p) => p.id === id);
+  const moneyWarning = (id: string): string[] => {
+    const w = wallets.data.find((x) => x.id === id);
+    if (!w || rates.loading) return [];
+    const left = balanceOf(w);
+    return left <= 0 ? ['WhatsApp money ended'] : left < rates.data.lowAt ? ['WhatsApp money low'] : [];
+  };
   const flagged = shops
     .filter((t) => t.status !== 'cancelled')
-    .map((t) => ({ t, why: attention(t, planOf(t.plan), today) }))
+    .map((t) => ({ t, why: [...attention(t, planOf(t.plan), today), ...moneyWarning(t.id)] }))
     .filter((x) => x.why.length);
   const received = payments.data.filter((p) => p.date.startsWith(month)).reduce((n, p) => n + p.amount, 0);
   const msgsToday = shops.reduce((n, t) => n + (t.stats ? t.stats.today.bill + t.stats.today.pickup + t.stats.today.reminder + t.stats.today.chat : 0), 0);

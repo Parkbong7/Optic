@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PLANS, attention, newProjectId, renewAfterPayment, shopPlanDoc, slug, type Tenant } from './model.js';
+import { DEFAULT_PLANS, DEFAULT_RATES, applyEntry, attention, balanceOf, charge, messagesLeft, newProjectId, newWallet, priceWithGst, ratesOf, renewAfterPayment, sharesNumber, shopPlanDoc, slug, type Tenant } from './model.js';
 
 const basic = DEFAULT_PLANS[0]!;
 const standard = DEFAULT_PLANS[1]!;
@@ -95,5 +95,67 @@ describe('attention', () => {
     });
     expect(attention(busy, standard, today)).toContain('Near daily message limit');
     expect(attention(shop({ renewsOn: '2027-03-01' }), standard, today)).toEqual([]);
+  });
+});
+
+describe('WhatsApp money', () => {
+  const none = { bill: 0, pickup: 0, reminder: 0, chat: 0 };
+  const start = (seen = none) => applyEntry(newWallet('t1', seen, '2026-12-28', 'now'), 'start', 100).wallet;
+
+  it('starts at the entered balance and does not charge earlier messages', () => {
+    const w = charge(start({ ...none, bill: 40 }), { ...none, bill: 40 }, DEFAULT_RATES, '2026-12-28', 'now');
+    expect(balanceOf(w)).toBe(100);
+    expect(w.spent).toBe(0);
+  });
+
+  it('charges only new delivered messages, with GST, by kind, month and day', () => {
+    let w = charge(start(), { ...none, bill: 100 }, DEFAULT_RATES, '2026-12-31', 'now');
+    expect(priceWithGst(DEFAULT_RATES, 'bill')).toBe(0.1357);
+    expect(w.spent).toBe(13.57);
+    w = charge(w, { ...none, bill: 100, pickup: 10 }, DEFAULT_RATES, '2027-01-01', 'now');
+    expect(w.spent).toBe(14.927);
+    expect(w.months).toEqual({ '2026-12': 13.57, '2027-01': 1.357 });
+    expect(w.daySpent).toBe(1.357);
+    expect(w.sent).toEqual({ ...none, bill: 100, pickup: 10 });
+    expect(balanceOf(w)).toBe(85.073);
+  });
+
+  it('never charges twice when an older read arrives late', () => {
+    const w = charge(start(), { ...none, bill: 10 }, DEFAULT_RATES, '2026-12-28', 'now');
+    const late = charge(w, { ...none, bill: 7 }, DEFAULT_RATES, '2026-12-28', 'now');
+    expect(late.spent).toBe(w.spent);
+    expect(late.seen.bill).toBe(10);
+  });
+
+  it('a new price does not change money already used', () => {
+    const w = charge(start(), { ...none, bill: 100 }, DEFAULT_RATES, '2026-12-28', 'now');
+    expect(charge(w, { ...none, bill: 100 }, { ...DEFAULT_RATES, bill: 5 }, '2026-12-28', 'now').spent).toBe(w.spent);
+  });
+
+  it('adds money, and corrects up or down to what Meta shows', () => {
+    const w = charge(start(), { ...none, bill: 100 }, DEFAULT_RATES, '2026-12-28', 'now');
+    const more = applyEntry(w, 'add', 500);
+    expect(more.change).toBe(500);
+    const fixed = applyEntry(more.wallet, 'correct', 580);
+    expect(fixed.change).toBe(-6.43);
+    expect(balanceOf(fixed.wallet)).toBe(580);
+  });
+
+  it('finds shops that send from the same number', () => {
+    const at = (id: string, phoneId: string, status: Tenant['status'] = 'active') => shop({ id, name: id, status, stats: { phoneId } as Tenant['stats'] });
+    const all = [at('a', '1'), at('b', '1'), at('c', '2'), at('d', '1', 'cancelled'), at('e', '')];
+    expect(sharesNumber(all[0]!, all)).toEqual(['b']);
+    expect(sharesNumber(all[4]!, all)).toEqual([]);
+  });
+
+  it('matches what Meta took for two bills (0.28) to the paisa or so', () => {
+    const w = charge(start(), { ...none, bill: 2 }, DEFAULT_RATES, '2026-12-28', 'now');
+    expect(Math.abs(balanceOf(w) - 99.72)).toBeLessThan(0.015);
+  });
+
+  it('works out messages left and ignores bad prices', () => {
+    expect(messagesLeft({ added: 100, spent: 0 }, DEFAULT_RATES)).toBe(736);
+    expect(messagesLeft({ added: 0, spent: 5 }, DEFAULT_RATES)).toBe(0);
+    expect(ratesOf({ bill: -1, gst: 'x', chat: 0.2 })).toEqual({ ...DEFAULT_RATES, chat: 0.2 });
   });
 });

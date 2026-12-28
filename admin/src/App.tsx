@@ -12,6 +12,7 @@ import { ShopsPage } from './pages/ShopsPage';
 import { ShopPage } from './pages/ShopPage';
 import { NewShopPage } from './pages/NewShopPage';
 import { PlansPage } from './pages/PlansPage';
+import { WalletPage } from './pages/WalletPage';
 
 type Session = { state: 'loading' } | { state: 'out'; error?: string } | { state: 'in'; user: User };
 
@@ -73,6 +74,7 @@ function Login({ error }: { error?: string | undefined }) {
 const NAV = [
   { to: '/', label: 'Home', end: true },
   { to: '/shops', label: 'Shops', end: false },
+  { to: '/money', label: 'WhatsApp money', end: false },
   { to: '/new', label: 'New shop', end: false },
   { to: '/plans', label: 'Plans', end: false },
 ];
@@ -114,6 +116,7 @@ function Shell({ user }: { user: User }) {
           <Route path="/" element={<HomePage />} />
           <Route path="/shops" element={<ShopsPage />} />
           <Route path="/shops/:id" element={<ShopPage />} />
+          <Route path="/money" element={<WalletPage />} />
           <Route path="/new" element={<NewShopPage />} />
           <Route path="/plans" element={<PlansPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

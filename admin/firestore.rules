@@ -20,6 +20,19 @@ service cloud.firestore {
       allow read, create: if admin();
       allow update, delete: if false;
     }
+    // WhatsApp money: balances and their history are written only by the functions.
+    match /wallets/{id} {
+      allow read: if admin();
+      allow write: if false;
+    }
+    match /walletEntries/{id} {
+      allow read: if admin();
+      allow write: if false;
+    }
+    match /settings/whatsappRates {
+      allow read, create, update: if admin();
+      allow delete: if false;
+    }
     match /{other=**} {
       allow read, write: if false;
     }

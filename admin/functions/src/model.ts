@@ -86,6 +86,8 @@ export interface TenantStats {
   /** ISO time of the shop's latest audit log entry. */
   lastActive: string | null;
   phoneIdSet: boolean;
+  /** Meta's phone number ID the shop sends WhatsApp from. Missing on numbers saved before it was read. */
+  phoneId?: string;
   remindersOn: boolean;
   /** ISO time. */
   checkedAt: string;
@@ -199,6 +201,118 @@ export const slug = (s: string): string =>
 export function newProjectId(name: string, rand: string): string {
   const base = slug(name) || 'shop';
   return `opt-${base}-${rand}`.slice(0, 30).replace(/-+$/g, '');
+}
+
+// ---------- WhatsApp money ----------
+// Meta has no documented way to read a prepaid balance, so the panel keeps its own: the money the owner
+// enters, less each delivered message at the price on the WhatsApp money screen. An estimate;
+// "Set the balance to what Meta shows" brings it back in line.
+
+/** Messages the shop sends. Customers' own messages cost nothing. */
+export type WalletKind = 'bill' | 'pickup' | 'reminder' | 'chat';
+export const WALLET_KINDS: WalletKind[] = ['bill', 'pickup', 'reminder', 'chat'];
+export const WALLET_KIND_LABEL: Record<WalletKind, string> = { bill: 'Bills', pickup: 'Glasses ready', reminder: 'Checkup reminders', chat: 'Chat replies' };
+export type KindCounts = Record<WalletKind, number>;
+const zero = (): KindCounts => ({ bill: 0, pickup: 0, reminder: 0, chat: 0 });
+
+/** Rupees per delivered message before GST, the GST percent, and the balance that counts as low. */
+export type Rates = KindCounts & { gst: number; lowAt: number };
+/** Published India prices for utility messages in 2026. Chat replies are taken as free. Edited in the panel. */
+export const DEFAULT_RATES: Rates = { bill: 0.115, pickup: 0.115, reminder: 0.115, chat: 0, gst: 18, lowAt: 50 };
+
+export function ratesOf(d: Record<string, unknown> | undefined | null): Rates {
+  const out = { ...DEFAULT_RATES };
+  for (const k of Object.keys(out) as (keyof Rates)[]) {
+    const v = d?.[k];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[k] = v;
+  }
+  return out;
+}
+
+/** Rupees to 4 decimals: a message costs a fraction of a rupee, and long sums must not drift. */
+const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
+export const priceWithGst = (r: Rates, k: WalletKind): number => r4(r[k] * (1 + r.gst / 100));
+
+export interface Wallet {
+  /** The shop's ID. */
+  id: string;
+  /** Starting balance + money added + corrections. */
+  added: number;
+  spent: number;
+  /** Delivered messages in the shop when last read. Only messages above this are charged next time. */
+  seen: KindCounts;
+  /** Delivered messages and rupees since tracking started. */
+  sent: KindCounts;
+  used: KindCounts;
+  /** Rupees used per month, YYYY-MM. */
+  months: Record<string, number>;
+  /** The India day `daySpent` belongs to. */
+  day: string;
+  daySpent: number;
+  startedOn: string;
+  /** ISO time. */
+  updatedAt: string;
+  error: string | null;
+}
+
+/** start and correct give the exact balance; add gives the amount put in. */
+export type WalletEntryType = 'start' | 'add' | 'correct';
+export interface WalletEntry {
+  id: string;
+  tenantId: string;
+  type: WalletEntryType;
+  /** Change to the balance; a correction can be negative. */
+  amount: number;
+  /** Balance right after the entry. */
+  balance: number;
+  date: string;
+  note: string;
+  by: string;
+  createdAt: string;
+}
+
+/** Other shops that send from the same WhatsApp number, so they share one Meta balance. */
+export const sharesNumber = (t: Pick<Tenant, 'id' | 'stats'>, all: Pick<Tenant, 'id' | 'name' | 'status' | 'stats'>[]): string[] =>
+  t.stats?.phoneId ? all.filter((o) => o.id !== t.id && o.status !== 'cancelled' && o.stats?.phoneId === t.stats?.phoneId).map((o) => o.name) : [];
+
+export const balanceOf = (w: Pick<Wallet, 'added' | 'spent'>): number => r4(w.added - w.spent);
+
+/** About how many more bills the balance pays for. null when bills are free. */
+export function messagesLeft(w: Pick<Wallet, 'added' | 'spent'>, r: Rates): number | null {
+  const price = priceWithGst(r, 'bill');
+  return price > 0 ? Math.max(0, Math.floor(balanceOf(w) / price)) : null;
+}
+
+/** Tracking starts from the messages already delivered, which the starting balance has paid for. */
+export const newWallet = (id: string, seen: KindCounts, today: string, now: string): Wallet => ({
+  id, added: 0, spent: 0, seen, sent: zero(), used: zero(), months: {}, day: today, daySpent: 0, startedOn: today, updatedAt: now, error: null,
+});
+
+/** Charges the messages delivered since the last read. */
+export function charge(w: Wallet, counts: KindCounts, rates: Rates, today: string, now: string): Wallet {
+  const next: Wallet = { ...w, seen: { ...w.seen }, sent: { ...w.sent }, used: { ...w.used }, months: { ...w.months }, updatedAt: now, error: null };
+  let cost = 0;
+  for (const k of WALLET_KINDS) {
+    // An older read that finishes late has lower counts; it must not charge again or go back.
+    const n = Math.max(0, counts[k] - w.seen[k]);
+    const c = r4(n * priceWithGst(rates, k));
+    next.seen[k] = w.seen[k] + n;
+    next.sent[k] = w.sent[k] + n;
+    next.used[k] = r4(w.used[k] + c);
+    cost += c;
+  }
+  const month = today.slice(0, 7);
+  next.spent = r4(w.spent + cost);
+  next.months[month] = r4((w.months[month] ?? 0) + cost);
+  next.daySpent = r4((w.day === today ? w.daySpent : 0) + cost);
+  next.day = today;
+  return next;
+}
+
+/** Applies an entry. Returns the wallet and the change to its balance. */
+export function applyEntry(w: Wallet, type: WalletEntryType, amount: number): { wallet: Wallet; change: number } {
+  const change = r4(type === 'add' ? amount : amount - balanceOf(w));
+  return { wallet: { ...w, added: r4(w.added + change) }, change };
 }
 
 /** Things on the home screen that need the owner's attention. */

@@ -5,18 +5,24 @@ import { collection, doc, onSnapshot, orderBy, query, setDoc, updateDoc, where, 
 import { call, db } from '../firebase';
 import {
   DEFAULT_PLANS,
+  DEFAULT_RATES,
   addDays,
   istDate,
   newProjectId,
+  ratesOf,
   renewAfterPayment,
   slug,
   type LimitOverrides,
   type Payment,
   type PlanTemplate,
+  type Rates,
   type Tenant,
   type TenantStats,
   type TenantStatus,
   type Usage,
+  type Wallet,
+  type WalletEntry,
+  type WalletEntryType,
 } from '../../functions/src/model';
 
 export * from '../../functions/src/model';
@@ -91,7 +97,55 @@ export function usePayments(tenantId?: string): State<Payment[]> {
   );
 }
 
+export function useWallets(): State<Wallet[]> {
+  return useLive<Wallet[]>(
+    (set) =>
+      onSnapshot(
+        collection(db, 'wallets'),
+        (s) => set({ data: s.docs.map((d) => ({ ...(d.data() as Wallet), id: d.id })), loading: false, error: null }),
+        (e) => set({ data: [], loading: false, error: e.message }),
+      ),
+    [],
+    [],
+  );
+}
+
+/** One shop's entries, newest first. Sorted here, so no database index is needed. */
+export function useWalletEntries(tenantId: string): State<WalletEntry[]> {
+  return useLive<WalletEntry[]>(
+    (set) =>
+      onSnapshot(
+        query(collection(db, 'walletEntries'), where('tenantId', '==', tenantId)),
+        (s) =>
+          set({
+            data: s.docs.map((d) => ({ ...(d.data() as WalletEntry), id: d.id })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+            loading: false,
+            error: null,
+          }),
+        (e) => set({ data: [], loading: false, error: e.message }),
+      ),
+    [],
+    [tenantId],
+  );
+}
+
+/** Message prices, or the defaults until they are saved. */
+export function useRates(): State<Rates> {
+  return useLive<Rates>(
+    (set) =>
+      onSnapshot(
+        doc(db, 'settings', 'whatsappRates'),
+        (s) => set({ data: ratesOf(s.data()), loading: false, error: null }),
+        (e) => set({ data: DEFAULT_RATES, loading: false, error: e.message }),
+      ),
+    DEFAULT_RATES,
+    [],
+  );
+}
+
 // ---------- actions ----------
+
+export const saveRates = (r: Rates) => setDoc(doc(db, 'settings', 'whatsappRates'), r);
 
 export async function savePlans(plans: PlanTemplate[]) {
   const b = writeBatch(db);
@@ -194,7 +248,15 @@ export const refreshShop = call<{ tenantId: string }, { stats: TenantStats }>('r
 export const resendPlan = call<{ tenantId: string }, { ok: boolean }>('resendPlan');
 export const setStaffActive = call<{ tenantId: string; userId: string; active: boolean }, { ok: boolean }>('setStaffActive');
 
+export const recordWallet = call<
+  { tenantId: string; type: WalletEntryType; amount: number; date: string; note: string; requestId: string },
+  { ok: boolean }
+>('recordWallet');
+
 // ---------- formatting ----------
+
+/** Rupees with paise, for message costs. */
+export const money = (n: number) => `${n < 0 ? '-' : ''}₹${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 

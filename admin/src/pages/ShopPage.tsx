@@ -1,7 +1,8 @@
 // One shop: overview, usage, staff and roles, plan and payments.
 
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { WalletTab } from './WalletPage';
 import { AsyncButton, Button, Card, Field, Meter, PageHeader, Pill, Stat, StatusPill, Table, Tabs } from '../components/ui';
 import { Loading } from '../components/Glasses';
 import {
@@ -29,14 +30,15 @@ import {
   type Tenant,
 } from '../lib/data';
 
-const TABS = ['Overview', 'Usage', 'Staff and roles', 'Plan', 'Payments'] as const;
+const TABS = ['Overview', 'Usage', 'WhatsApp balance', 'Staff and roles', 'Plan', 'Payments'] as const;
 type Tab = (typeof TABS)[number];
 
 export function ShopPage() {
   const { id = '' } = useParams();
   const shop = useTenant(id);
   const plans = usePlans();
-  const [tab, setTab] = useState<Tab>('Overview');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'balance' ? 'WhatsApp balance' : 'Overview');
   const [details, setDetails] = useState<ShopDetails | null>(null);
   const [detailsError, setDetailsError] = useState('');
   const t = shop.data;
@@ -88,6 +90,7 @@ export function ShopPage() {
       <Tabs value={tab} options={TABS} onChange={setTab} />
       {tab === 'Overview' && <Overview t={t} plan={plan} />}
       {tab === 'Usage' && <UsageTab t={t} plan={plan} details={details} error={detailsError} reload={load} />}
+      {tab === 'WhatsApp balance' && (live ? <WalletTab t={t} /> : <NotLive t={t} />)}
       {tab === 'Staff and roles' && <StaffTab t={t} details={details} error={detailsError} reload={load} />}
       {tab === 'Plan' && <PlanTab t={t} plans={plans.data} />}
       {tab === 'Payments' && <PaymentsTab t={t} />}

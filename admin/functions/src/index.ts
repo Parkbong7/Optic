@@ -12,7 +12,25 @@ import { defineString } from 'firebase-functions/params';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { DEFAULT_PLANS, addDays, istDate, shopPlanDoc, usageOf, type PlanTemplate, type Tenant, type TenantStats } from './model.js';
+import {
+  DEFAULT_PLANS,
+  WALLET_KINDS,
+  addDays,
+  applyEntry,
+  balanceOf,
+  charge,
+  istDate,
+  newWallet,
+  ratesOf,
+  shopPlanDoc,
+  usageOf,
+  type KindCounts,
+  type PlanTemplate,
+  type Tenant,
+  type TenantStats,
+  type Wallet,
+  type WalletEntryType,
+} from './model.js';
 
 if (!getApps().length) initializeApp();
 const db = getFirestore();
@@ -145,6 +163,7 @@ async function collectStats(projectId: string): Promise<TenantStats> {
     billsThisMonth: bills.data().count,
     lastActive: at ? at.toDate().toISOString() : null,
     phoneIdSet: !!wa.get('phoneId'),
+    phoneId: String(wa.get('phoneId') ?? ''),
     remindersOn: wa.get('on') === true,
     checkedAt: new Date().toISOString(),
     error: null,
@@ -161,8 +180,74 @@ async function refreshStats(t: Tenant): Promise<TenantStats> {
     stats = { ...(t.stats ?? emptyStats()), checkedAt: new Date().toISOString(), error: msg.slice(0, 300) };
   }
   await db.collection('tenants').doc(t.id).update({ stats });
+  await refreshWallet(t);
   return stats;
 }
+
+// ---------- WhatsApp money ----------
+
+const walletRef = (id: string) => db.collection('wallets').doc(id);
+const ratesRef = () => db.collection('settings').doc('whatsappRates');
+
+/** Delivered messages of each kind in the shop, all time. Equality filters only, so the shop needs no extra index. */
+async function deliveredCounts(projectId: string): Promise<KindCounts> {
+  const col = shopDb(projectId).collection('messages');
+  const counts = await Promise.all(
+    WALLET_KINDS.map(async (k) => [k, (await col.where('kind', '==', k).where('status', 'in', ['Delivered', 'Read']).count().get()).data().count] as const),
+  );
+  return Object.fromEntries(counts) as KindCounts;
+}
+
+/** Charges new messages to a shop whose money is tracked. A failure is shown on the wallet and never stops the other numbers. */
+async function refreshWallet(t: Tenant) {
+  const ref = walletRef(t.id);
+  try {
+    if (!(await ref.get()).exists) return;
+    const counts = await deliveredCounts(t.projectId);
+    await db.runTransaction(async (tx) => {
+      const [w, r] = await Promise.all([tx.get(ref), tx.get(ratesRef())]);
+      if (w.exists) tx.set(ref, charge(w.data() as Wallet, counts, ratesOf(r.data()), istDate(), new Date().toISOString()));
+    });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    logger.warn('Wallet refresh failed', { id: t.id, msg });
+    await ref.update({ error: msg.slice(0, 300) }).catch(() => undefined);
+  }
+}
+
+/** Starting balance, money added, or a correction to what Meta shows. The request ID makes a repeated call count once. */
+export const recordWallet = onCall({ region: REGION }, async (req) => {
+  const by = requireAdmin(req);
+  const t = await tenantOf(str(req.data?.tenantId, 'shop'));
+  if (!live(t)) throw new HttpsError('failed-precondition', 'This shop has no Firebase project yet.');
+  const requestId = str(req.data?.requestId, 'request ID');
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(requestId)) throw new HttpsError('invalid-argument', 'Bad request ID.');
+  const type = req.data?.type as WalletEntryType;
+  if (!['start', 'add', 'correct'].includes(type)) throw new HttpsError('invalid-argument', 'Choose what happened.');
+  const amount = req.data?.amount;
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 10_000_000 || (type === 'add' && amount === 0)) {
+    throw new HttpsError('invalid-argument', 'Enter the amount.');
+  }
+  const date = str(req.data?.date, 'date');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpsError('invalid-argument', 'Enter the date.');
+  const note = typeof req.data?.note === 'string' ? req.data.note.slice(0, 200) : '';
+
+  const counts = await deliveredCounts(t.projectId);
+  const ref = walletRef(t.id);
+  const entry = db.collection('walletEntries').doc(requestId);
+  await db.runTransaction(async (tx) => {
+    const [w, r, done] = await Promise.all([tx.get(ref), tx.get(ratesRef()), tx.get(entry)]);
+    if (done.exists) return;
+    if (type === 'start' && w.exists) throw new HttpsError('already-exists', 'Tracking has already started for this shop.');
+    if (type !== 'start' && !w.exists) throw new HttpsError('failed-precondition', 'Enter the starting balance first.');
+    const now = new Date().toISOString();
+    const current = w.exists ? charge(w.data() as Wallet, counts, ratesOf(r.data()), istDate(), now) : newWallet(t.id, counts, istDate(), now);
+    const { wallet, change } = applyEntry(current, type, amount);
+    tx.set(ref, wallet);
+    tx.create(entry, { tenantId: t.id, type, amount: change, balance: balanceOf(wallet), date, note, by, createdAt: now });
+  });
+  return { ok: true };
+});
 
 const emptyStats = (): TenantStats => ({
   today: usageOf(null),
