@@ -249,6 +249,7 @@ export const shopDetails = call<{ tenantId: string }, ShopDetails>('shopDetails'
 export const refreshShop = call<{ tenantId: string }, { stats: TenantStats }>('refreshShop');
 export const resendPlan = call<{ tenantId: string }, { ok: boolean }>('resendPlan');
 export const setStaffActive = call<{ tenantId: string; userId: string; active: boolean }, { ok: boolean }>('setStaffActive');
+export const deleteShop = call<{ tenantId: string; confirmName: string; force?: boolean }, { ok: boolean }>('deleteShop');
 
 export const recordWallet = call<
   { tenantId: string; type: WalletEntryType; amount: number; date: string; note: string; requestId: string },

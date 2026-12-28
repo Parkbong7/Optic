@@ -346,6 +346,48 @@ export const setStaffActive = onCall({ region: REGION }, async (req) => {
   return { ok: true };
 });
 
+/**
+ * Removes a shop from the admin panel. The shop's app is stopped first (as when a subscription is
+ * cancelled), so it does not go on for free where nobody sees it. The record and its WhatsApp balance
+ * are kept in deletedShops; payments, balance entries and the shop's own Firebase project are not touched.
+ */
+export const deleteShop = onCall({ region: REGION, timeoutSeconds: 60 }, async (req) => {
+  const by = requireAdmin(req);
+  const t = await tenantOf(str(req.data?.tenantId, 'shop'));
+  if (str(req.data?.confirmName, 'shop name').trim() !== t.name.trim()) {
+    throw new HttpsError('invalid-argument', 'The name does not match. Type the shop name exactly.');
+  }
+  if (live(t)) {
+    // The same project can be listed twice by mistake. Deleting one entry must not stop the other.
+    const same = await db.collection('tenants').where('projectId', '==', t.projectId).get();
+    const usedByAnother = same.docs.some((d) => d.id !== t.id && live(d.data() as Tenant));
+    if (!usedByAnother) {
+      try {
+        await shopDb(t.projectId)
+          .collection('settings')
+          .doc('plan')
+          .set({ ...shopPlanDoc({ ...t, status: 'cancelled' }, await planTemplate(t.plan)), updatedAt: Timestamp.now(), by });
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        logger.warn('Shop could not be stopped before delete', { id: t.id, project: t.projectId, msg });
+        if (req.data?.force !== true) {
+          throw new HttpsError('unavailable', `The shop's app could not be stopped, so nothing was deleted. ${msg.slice(0, 200)}`);
+        }
+      }
+    }
+  }
+  const ref = db.collection('tenants').doc(t.id);
+  await db.runTransaction(async (tx) => {
+    const [shop, wallet] = await Promise.all([tx.get(ref), tx.get(walletRef(t.id))]);
+    if (!shop.exists) return;
+    tx.set(db.collection('deletedShops').doc(t.id), { ...shop.data(), wallet: wallet.data() ?? null, deletedAt: new Date().toISOString(), deletedBy: by });
+    tx.delete(ref);
+    if (wallet.exists) tx.delete(wallet.ref);
+  });
+  logger.info('Shop deleted', { tenant: t.id, project: t.projectId, by });
+  return { ok: true };
+});
+
 /** Every 30 minutes: fresh numbers for the shops list and home screen. */
 export const refreshAllShops = onSchedule(
   { schedule: 'every 30 minutes', region: REGION, timeZone: 'Asia/Kolkata', timeoutSeconds: 300 },
@@ -353,7 +395,8 @@ export const refreshAllShops = onSchedule(
     const shops = await db.collection('tenants').get();
     for (const d of shops.docs) {
       const t = { id: d.id, ...(d.data() as Omit<Tenant, 'id'>) };
-      if (live(t) && t.status !== 'cancelled') await refreshStats(t);
+      // A shop deleted while this runs must not stop the rest.
+      if (live(t) && t.status !== 'cancelled') await refreshStats(t).catch((e) => logger.warn('Refresh failed', { id: t.id, msg: String(e) }));
     }
   },
 );

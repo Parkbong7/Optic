@@ -13,7 +13,7 @@ service cloud.firestore {
     }
     match /tenants/{id} {
       allow read, create, update: if admin();
-      // A shop is cancelled, never deleted, so its history and payments stay.
+      // Shops are deleted only by the deleteShop function, which stops the shop and keeps a copy in deletedShops.
       allow delete: if false;
     }
     match /payments/{id} {

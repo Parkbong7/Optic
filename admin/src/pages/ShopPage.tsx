@@ -5,6 +5,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { WalletTab } from './WalletPage';
 import { AsyncButton, Button, Card, Field, Meter, PageHeader, Pill, Stat, StatusPill, Table, Tabs } from '../components/ui';
 import { WhatsappSwitch } from '../components/WhatsappSwitch';
+import { DeleteShop } from '../components/DeleteShop';
 import { Loading } from '../components/Glasses';
 import {
   FEATURE_LABEL,
@@ -181,6 +182,7 @@ function Overview({ t, plan }: { t: Tenant; plan: PlanTemplate | undefined }) {
             <dd>{s?.error ? <span className="text-bad">{s.error}</span> : fmtWhen(s?.checkedAt)}</dd>
           </dl>
         </Card>
+        <DeleteShop t={t} />
       </div>
     </div>
   );
