@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { AsyncButton, Button, Card, Field, Meter, PageHeader, Pill, Stat, StatusPill, Table, Tabs } from '../components/ui';
+import { Loading } from '../components/Glasses';
 import {
   FEATURE_LABEL,
   PLAN_FEATURES,
@@ -53,7 +54,7 @@ export function ShopPage() {
     if (live && (tab === 'Usage' || tab === 'Staff and roles') && !details) void load();
   }, [live, tab, details, load]);
 
-  if (shop.loading) return <p className="text-mute">Loading…</p>;
+  if (shop.loading) return <Loading />;
   if (!t) return <p>Shop not found. <Link to="/shops" className="text-blue underline">Back to shops</Link></p>;
   const plan = plans.data.find((p) => p.id === t.plan);
 
@@ -508,7 +509,7 @@ function PaymentsTab({ t }: { t: Tenant }) {
         <Table
           heads={['Date', 'Amount', 'Months', 'Paid by', 'Reference', 'Invoice']}
           rows={payments.data.map((p) => [fmtDate(p.date), <b>{inr(p.amount)}</b>, p.months, p.mode, p.ref || '-', p.invoiceNo || '-'])}
-          empty={payments.loading ? 'Loading…' : 'No payments yet.'}
+          empty={payments.loading ? <Loading className="" /> : 'No payments yet.'}
         />
       </Card>
     </div>

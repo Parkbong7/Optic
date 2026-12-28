@@ -9,7 +9,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Hourglass, Loading } from '../components/ui/Hourglass';
+import { Glasses, Loading } from '../components/ui/Glasses';
 import { Button, SubmitButton } from '../components/ui/primitives';
 import { Field, Input, useToast } from '../components/ui/forms';
 import { initials } from '../lib/format';
@@ -182,7 +182,7 @@ function LiveSignIn() {
             opens by itself after that.
           </p>
           <p className="my-4 text-center font-mono text-3xl font-bold tracking-widest text-navy" aria-label={`Device code ${opts.code}`}>{opts.code}</p>
-          <Button disabled={checking} onClick={() => void refresh()}>{checking ? <><Hourglass /> Checking…</> : 'Check again'}</Button>
+          <Button disabled={checking} onClick={() => void refresh()}>{checking ? <><Glasses /> Checking…</> : 'Check again'}</Button>
           <InstallTip />
         </Panel>
       )}
@@ -240,7 +240,7 @@ function SetupForm({ onAlreadySetUp }: { onAlreadySetUp: () => void }) {
         <Field label="Your PIN (4 or 6 digits)" error={errors.pin?.message}><Input type="password" inputMode="numeric" maxLength={6} autoComplete="new-password" {...register('pin')} /></Field>
         <Field label="PIN again" error={errors.pin2?.message}><Input type="password" inputMode="numeric" maxLength={6} autoComplete="new-password" {...register('pin2')} /></Field>
         {serverError && <p role="alert" className="rounded-[9px] bg-badb px-3 py-2 font-semibold text-bad">{serverError}</p>}
-        <div><SubmitButton disabled={isSubmitting}>{isSubmitting ? <><Hourglass /> Setting up…</> : 'Set up and sign in'}</SubmitButton></div>
+        <div><SubmitButton disabled={isSubmitting}>{isSubmitting ? <><Glasses /> Setting up…</> : 'Set up and sign in'}</SubmitButton></div>
       </form>
     </Panel>
   );
@@ -290,7 +290,7 @@ function EmailSignIn({ legacy, onLocked }: { legacy: SignInName[]; onLocked: () 
       <Field label="Email"><Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
       <Field label="Password"><Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
       {error && <Alert>{error}</Alert>}
-      <div><SubmitButton disabled={busy}>{busy ? <><Hourglass /> Signing in…</> : 'Sign in'}</SubmitButton></div>
+      <div><SubmitButton disabled={busy}>{busy ? <><Glasses /> Signing in…</> : 'Sign in'}</SubmitButton></div>
       <button
         type="button"
         className={`w-fit ${linkClass}`}
@@ -409,7 +409,7 @@ function AddEmail({ name }: { name: string }) {
         <Field label="Password"><Input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
         <Field label="Password again"><Input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></Field>
         {error && <Alert>{error}</Alert>}
-        <div><SubmitButton disabled={busy}>{busy ? <><Hourglass /> Saving…</> : 'Save and continue'}</SubmitButton></div>
+        <div><SubmitButton disabled={busy}>{busy ? <><Glasses /> Saving…</> : 'Save and continue'}</SubmitButton></div>
       </form>
     </Panel>
   );
@@ -522,7 +522,7 @@ function PinPad({ label, length, notice, onComplete }: { label: string; length: 
         <p className="text-center font-semibold">{label}</p>
         <div className="my-2.5 flex h-6 items-center justify-center gap-3.5" role="img" aria-label={busy ? 'Checking PIN' : `${pin.length} of ${length} digits entered`}>
           {busy ? (
-            <Hourglass className="size-7 text-blue" />
+            <Glasses className="size-7 text-blue" />
           ) : (
             Array.from({ length }, (_, i) => (
               <i key={i} className={`size-4 rounded-full border-2 border-blue ${i < pin.length ? 'bg-blue' : ''}`} />

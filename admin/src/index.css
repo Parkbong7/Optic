@@ -52,3 +52,27 @@
     @apply size-4 w-auto accent-blue;
   }
 }
+
+/* Spectacles: the eyes look left, then right, then blink. */
+.glasses-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: glasses-look 1.8s ease-in-out infinite;
+}
+@keyframes glasses-look {
+  0%, 100% { transform: translateX(0); }
+  15%, 35% { transform: translateX(-1.6px); }
+  50%, 70% { transform: translateX(1.6px); }
+  82% { transform: translateX(0) scaleY(1); }
+  88% { transform: translateX(0) scaleY(0.1); }
+  94% { transform: translateX(0) scaleY(1); }
+}
+/* People who ask their device for less motion: the eyes only fade. */
+@media (prefers-reduced-motion: reduce) {
+  .glasses-eyes {
+    animation-name: glasses-fade;
+  }
+}
+@keyframes glasses-fade {
+  50% { opacity: 0.35; }
+}

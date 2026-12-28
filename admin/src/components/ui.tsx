@@ -127,8 +127,8 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
-export function Table({ heads, rows, empty }: { heads: ReactNode[]; rows: ReactNode[][]; empty: string }) {
-  if (!rows.length) return <p className="py-6 text-center text-mute">{empty}</p>;
+export function Table({ heads, rows, empty }: { heads: ReactNode[]; rows: ReactNode[][]; empty: ReactNode }) {
+  if (!rows.length) return <div className="py-6 text-center text-mute">{empty}</div>;
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left">

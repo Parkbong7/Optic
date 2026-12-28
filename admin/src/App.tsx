@@ -6,6 +6,7 @@ import { onIdTokenChanged, signInWithPopup, signOut, type User } from 'firebase/
 import { auth, errorText, google } from './firebase';
 import { claimAdmin } from './lib/data';
 import { Button } from './components/ui';
+import { Loading } from './components/Glasses';
 import { HomePage } from './pages/HomePage';
 import { ShopsPage } from './pages/ShopsPage';
 import { ShopPage } from './pages/ShopPage';
@@ -124,7 +125,7 @@ function Shell({ user }: { user: User }) {
 
 export function App() {
   const s = useSession();
-  if (s.state === 'loading') return <div className="grid min-h-full place-items-center text-mute">Loading…</div>;
+  if (s.state === 'loading') return <Loading className="min-h-dvh" />;
   if (s.state === 'out') return <Login error={s.error} />;
   return (
     <BrowserRouter>

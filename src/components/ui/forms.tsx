@@ -3,7 +3,7 @@
 import { Fragment, isValidElement, useEffect, useId, useRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { createContext, useCallback, useContext, useState } from 'react';
 import { Button, Empty, SubmitButton } from './primitives';
-import { Hourglass } from './Hourglass';
+import { Glasses } from './Glasses';
 import { Icon } from './Icon';
 import { usePhone } from '../../hooks/useMedia';
 
@@ -320,7 +320,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setMessage(m);
     setTick((t) => t + 1);
   }, []);
-  // "Sending…" and the like stay up with an hourglass until the result replaces them.
+  // "Sending…" and the like stay up with the spectacles until the result replaces them.
   const waiting = message.endsWith('…');
   // Shown as a popover so it sits above an open dialog; showing it again puts it on top of newer ones.
   const box = useRef<HTMLDivElement>(null);
@@ -347,7 +347,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       >
         {message && (
           <p className="flex items-center gap-2.5 rounded-[10px] bg-navy px-4 py-3 font-semibold text-white shadow-lg">
-            {waiting && <Hourglass />}
+            {waiting && <Glasses />}
             {message}
           </p>
         )}

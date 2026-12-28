@@ -2,6 +2,7 @@
 
 import { Link } from 'react-router';
 import { Card, PageHeader, Pill, Stat, StatusPill, Table } from '../components/ui';
+import { Loading } from '../components/Glasses';
 import { attention, inr, istDate, usePayments, usePlans, useTenants } from '../lib/data';
 
 export function HomePage() {
@@ -49,7 +50,7 @@ export function HomePage() {
                 ))}
               </div>,
             ])}
-            empty={tenants.loading ? 'Loading…' : 'Nothing needs attention.'}
+            empty={tenants.loading ? <Loading className="" /> : 'Nothing needs attention.'}
           />
         </Card>
         <Card title="Shops by plan">

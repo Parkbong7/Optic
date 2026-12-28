@@ -2,10 +2,11 @@
 // and a "More" sheet with everything else.
 
 import { InstallApp } from '../InstallApp';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from '../ui/Icon';
 import { Modal } from '../ui/forms';
+import { Loading } from '../ui/Glasses';
 import { initials } from '../../lib/format';
 import { MODULES, hasAccess, type ModuleDef } from '../../lib/permissions';
 import { currentRole, currentUser, isLive, lockApp, logout, useDb } from '../../data/store';
@@ -254,7 +255,10 @@ export function AppShell() {
       <div className="min-w-0">
         <main className="mx-auto max-w-[1440px] px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-6 md:pb-16 lg:px-9">
           <PlanBanner s={s} />
-          <Outlet />
+          {/* The menu stays in place while a screen loads. */}
+          <Suspense fallback={<Loading />}>
+            <Outlet />
+          </Suspense>
           <p className="mt-7 text-[13px] text-mute max-md:text-center max-md:text-xs">
             {isLive
               ? `${s.company.name || 'Shop'} · Saved on the server and shared by every approved device.`

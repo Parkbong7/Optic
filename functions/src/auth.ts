@@ -120,9 +120,10 @@ export type LoginOptions =
 export const loginOptions = onCall(opts, async (req): Promise<LoginOptions> => {
   const deviceId = req.data?.deviceId;
   if (!isDeviceId(deviceId)) throw new HttpsError('invalid-argument', 'This browser has no device ID. Reload the page.');
-  if ((await users().limit(1).get()).empty) return { status: 'setup' };
+  const [anyUser, companyDoc] = await Promise.all([users().limit(1).get(), db.collection(COL.settings).doc('company').get()]);
+  if (anyUser.empty) return { status: 'setup' };
 
-  const company = (await db.collection(COL.settings).doc('company').get()).data() ?? {};
+  const company = companyDoc.data() ?? {};
   const shop = String(company.name ?? '');
   if (!(await device(deviceId, req.data?.deviceName)).approved) return { status: 'pending', code: deviceCode(deviceId), shop };
 
@@ -233,8 +234,7 @@ export const unlock = onCall({ ...opts, secrets: [PIN_PEPPER] }, async (req): Pr
     const live = Object.fromEntries(Object.entries(old).filter(([, t]) => t.toMillis() > Date.now()));
     tx.update(ref, { sessions: { ...live, [String(s.authTime)]: Timestamp.fromMillis(until) } });
   });
-  await dev.ref.update({ lastUsedAt: Timestamp.now(), lastUser: name });
-  await audit(name, 'Signed in', dev.name);
+  await Promise.all([dev.ref.update({ lastUsedAt: Timestamp.now(), lastUser: name }), audit(name, 'Signed in', dev.name)]);
   return { ok: true, until };
 });
 

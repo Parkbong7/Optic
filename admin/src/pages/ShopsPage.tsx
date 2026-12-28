@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { AsyncButton, Button, Card, PageHeader, StatusPill, Table } from '../components/ui';
+import { Loading } from '../components/Glasses';
 import { STATUS_LABEL, TENANT_STATUSES, fmtDate, fmtWhen, limitOf, refreshShop, usePlans, useTenants, type TenantStatus } from '../lib/data';
 
 export function ShopsPage() {
@@ -70,7 +71,7 @@ export function ShopsPage() {
               ),
             ];
           })}
-          empty={tenants.loading ? 'Loading…' : 'No shops yet. Add the first one with New shop.'}
+          empty={tenants.loading ? <Loading className="" /> : 'No shops yet. Add the first one with New shop.'}
         />
         <p className="mt-3 text-[13px] text-mute">Numbers refresh every 30 minutes, or with Refresh.</p>
       </Card>
