@@ -74,7 +74,7 @@ export function InventoryPage() {
       {tab === 'Stock' && (
         <>
           <div className="mb-3.5 flex flex-wrap items-center gap-2">
-            <SearchBox value={q} onChange={setQ} placeholder="Search item, brand or SKU" />
+            <SearchBox value={q} onChange={setQ} placeholder="Search item or brand" />
             <Select aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)} className="w-auto max-w-[230px] max-sm:w-[120px]">
               <option value="All">All</option>
               {s.masters.categories.filter((c) => c.name !== 'Services').map((c) => (
@@ -95,8 +95,7 @@ export function InventoryPage() {
                     <b>{p.name}</b>
                     <br />
                     <span className="text-[13px] text-mute">
-                      {p.sku}
-                      {p.brand ? `, ${p.brand}` : ''}
+                      {[p.sku, p.brand].filter(Boolean).join(', ')}
                     </span>
                   </>,
                   p.cat,
@@ -205,7 +204,6 @@ export function InventoryPage() {
 
 const productSchema = z.object({
   name: z.string().trim().min(1, 'Enter an item name.'),
-  sku: z.string().trim().min(1, 'Enter a SKU or barcode.'),
   cat: z.string().min(1),
   brand: z.string(),
   cost: z.string().refine((v) => v !== '' && Number(v) >= 0, 'Enter a cost, 0 or more.'),
@@ -231,7 +229,6 @@ function ProductFormModal({ open, product, defaultCat, onClose }: {
   const base = cats.find((c) => c.name === (product?.cat ?? defaultCat)) ?? cats[0];
   const defaults: ProductValues = {
     name: product?.name ?? '',
-    sku: product?.sku ?? '',
     cat: base?.name ?? '',
     brand: product?.brand ?? '',
     cost: String(product?.cost ?? ''),
@@ -258,7 +255,6 @@ function ProductFormModal({ open, product, defaultCat, onClose }: {
     const err = saveProduct(
       {
         name: v.name,
-        sku: v.sku,
         cat: v.cat,
         brand: v.brand,
         cost: Number(v.cost),
@@ -288,7 +284,6 @@ function ProductFormModal({ open, product, defaultCat, onClose }: {
     >
       <FieldGrid cols="sm:grid-cols-3">
         <Field label="Item name" error={errors.name?.message}><Input {...register('name')} /></Field>
-        <Field label="SKU or barcode" error={errors.sku?.message}><Input {...register('sku')} /></Field>
         <Field label="Category">
           <Select
             {...catField}

@@ -904,7 +904,6 @@ export function advanceOrder(orderId: string): OrderStatus | null {
 
 export interface ProductInput {
   name: string;
-  sku: string;
   cat: string;
   brand: string;
   cost: number;
@@ -917,8 +916,6 @@ export interface ProductInput {
 }
 
 export function saveProduct(input: ProductInput, id?: string): string | null {
-  const dup = state.products.some((x) => x.id !== id && x.sku.toLowerCase() === input.sku.trim().toLowerCase());
-  if (dup) return 'This SKU is already used.';
   if (!input.name.trim()) return 'Enter an item name.';
   const service = input.cat === 'Services';
   let savedId = id ?? '';
@@ -926,7 +923,6 @@ export function saveProduct(input: ProductInput, id?: string): string | null {
     (d) => {
       const data = {
         name: input.name.trim(),
-        sku: input.sku.trim(),
         cat: input.cat,
         brand: input.brand,
         cost: input.cost,
@@ -941,7 +937,7 @@ export function saveProduct(input: ProductInput, id?: string): string | null {
         const p = d.products.find((x) => x.id === id);
         if (p) Object.assign(p, data);
       } else {
-        const p: Product = { id: nid(d, 'p'), ...data };
+        const p: Product = { id: nid(d, 'p'), sku: '', ...data };
         savedId = p.id;
         d.products.push(p);
         if (!LIVE && input.opening > 0 && !service) {
