@@ -84,6 +84,7 @@ export function InventoryPage() {
           </div>
           <Card>
             <Table
+              key={`${cat}|${q}`}
               phoneCols={3}
               heads={['Item', { label: 'Category', phone: 'sub' }, 'Status', { label: 'In stock', right: true }, { label: 'Cost', right: true }, { label: 'Price', right: true, phone: 'end' }, 'GST', 'Expiry', '']}
               rows={rows.map((p) => {
@@ -160,7 +161,6 @@ export function InventoryPage() {
             rows={s.moves
               .map((m, i) => ({ m, i }))
               .sort((a, b) => (a.m.date !== b.m.date ? (a.m.date < b.m.date ? 1 : -1) : b.i - a.i))
-              .slice(0, 60)
               .map(({ m }) => [
                 fmtDate(m.date),
                 s.products.find((p) => p.id === m.p)?.name ?? '',
@@ -169,7 +169,7 @@ export function InventoryPage() {
                 <span className="num">{m.qty > 0 ? `+${m.qty}` : m.qty}</span>,
               ])}
           />
-          <p className="mt-2 text-[13px] text-mute">Latest 60 movements. Use Reports for any period.</p>
+          <p className="mt-2 text-[13px] text-mute">Newest first. Use Reports for any period.</p>
         </Card>
       )}
 

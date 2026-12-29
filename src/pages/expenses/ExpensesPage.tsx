@@ -68,6 +68,7 @@ export function ExpensesPage() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
         <Card>
           <Table
+            key={month}
             heads={[{ label: 'Date', phone: 'sub' }, { label: 'Type', phone: 'title' }, { label: 'Note', phone: 'sub' }, 'Status', { label: 'Amount', right: true }, '']}
             rows={list.map((e) => {
               const overdue = e.status !== 'Paid' && e.date < now;

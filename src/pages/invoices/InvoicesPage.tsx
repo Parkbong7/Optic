@@ -15,14 +15,12 @@ import { sumBy } from '../../lib/util';
 
 const FILTERS = ['All', 'With GST', 'Without GST', 'Balance due', 'Cancelled', 'Balance receipts'] as const;
 type Filter = (typeof FILTERS)[number];
-const PAGE = 40;
 
 export function InvoicesPage() {
   const { s, can } = useAccess();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
-  const [shown, setShown] = useState(PAGE);
   const [openId, setOpenId] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ReceiptRef | null>(null);
   const showReceipts = filter === 'Balance receipts';
@@ -70,14 +68,15 @@ export function InvoicesPage() {
         actions={can('billing', 2) && <Button variant="primary" icon="plus" onClick={() => navigate('/billing')}>New bill</Button>}
       />
       <div className="mb-3.5 flex flex-wrap items-center gap-2">
-        <SearchBox value={q} onChange={(v) => { setQ(v); setShown(PAGE); }} placeholder={showReceipts ? 'Search receipt, bill or customer' : 'Search bill number or customer'} />
-        <Chips value={filter} options={FILTERS} onChange={(v) => { setFilter(v); setShown(PAGE); }} label="Filter bills" />
+        <SearchBox value={q} onChange={setQ} placeholder={showReceipts ? 'Search receipt, bill or customer' : 'Search bill number or customer'} />
+        <Chips value={filter} options={FILTERS} onChange={setFilter} label="Filter bills" />
       </div>
       {showReceipts ? (
         <Card>
           <Table
+            key={q}
             heads={['Receipt', { label: 'Date', phone: 'sub' }, { label: 'Customer', phone: 'sub' }, { label: 'Bill', phone: 'sub' }, { label: 'Mode', phone: 'tag' }, { label: 'Amount', right: true, phone: 'end' }]}
-            rows={receipts.slice(0, shown).map(({ p, i }) => [
+            rows={receipts.map(({ p, i }) => [
               <TextButton onClick={() => setReceipt({ invoiceId: i.id, no: p.no! })} className="num">{p.no}</TextButton>,
               fmtDate(p.date),
               <CustomerLink id={i.cust} />,
@@ -91,8 +90,9 @@ export function InvoicesPage() {
       ) : (
       <Card>
         <Table
+          key={`${filter}|${q}`}
           heads={['Bill', { label: 'Date', phone: 'sub' }, { label: 'Customer', phone: 'sub' }, { label: 'Type', phone: 'tag' }, 'Status', { label: 'Total', right: true, phone: 'end' }, { label: 'Balance', right: true }]}
-          rows={list.slice(0, shown).map((i) => [
+          rows={list.map((i) => [
             <TextButton onClick={() => setOpenId(i.id)} className="num">{i.no}</TextButton>,
             fmtDate(i.date),
             <CustomerLink id={i.cust} />,
@@ -104,13 +104,6 @@ export function InvoicesPage() {
           empty="No bill matches this filter."
         />
       </Card>
-      )}
-      {(showReceipts ? receipts.length : list.length) > shown && (
-        <div className="mt-3">
-          <Button onClick={() => setShown((n) => n + PAGE)}>
-            Show {Math.min(PAGE, (showReceipts ? receipts.length : list.length) - shown)} more of {(showReceipts ? receipts.length : list.length) - shown}
-          </Button>
-        </div>
       )}
       <InvoiceModal invoiceId={openId} onClose={() => setOpenId(null)} />
       <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />

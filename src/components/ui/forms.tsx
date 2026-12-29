@@ -189,6 +189,44 @@ export function FieldGrid({ children, cols = 'sm:grid-cols-2' }: { children: Rea
   return <div className={`grid grid-cols-1 gap-3 ${cols}`}>{children}</div>;
 }
 
+// ---------- Pages of a list ----------
+
+export const PAGE_ROWS = 10;
+
+/** One page of a list. To start again at page 1 when a filter changes, give the list's component a `key` with the filter. */
+export function usePages<T>(rows: T[], size = PAGE_ROWS) {
+  const [wanted, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  // Rows can go away while a later page is open.
+  const page = Math.min(wanted, pages - 1);
+  const start = page ? page * size : 0;
+  return { rows: rows.slice(start, start + size), start, page, pages, total: rows.length, setPage };
+}
+
+/** Page buttons at the top right of a list. Nothing to show when the list fits on one page. */
+export function Pager({ start, page, pages, total, setPage }: Omit<ReturnType<typeof usePages>, 'rows'>) {
+  if (pages < 2) return null;
+  const step = (by: number, icon: 'back' | 'fwd', label: string, off: boolean) => (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={off}
+      onClick={() => setPage(page + by)}
+      className="grid size-9 place-items-center rounded-[9px] border border-line bg-white hover:border-blue hover:text-blue disabled:opacity-40 disabled:hover:border-line disabled:hover:text-inherit max-md:size-11"
+    >
+      <Icon name={icon} className="size-4" />
+    </button>
+  );
+  return (
+    <nav aria-label="Pages" className="mb-2 flex items-center justify-end gap-2 text-sm">
+      <span className="num mr-1 text-mute" aria-live="polite">{start + 1}-{Math.min(start + PAGE_ROWS, total)} of {total}</span>
+      {step(-1, 'back', 'Previous page', page === 0)}
+      <span className="num font-semibold whitespace-nowrap">Page {page + 1} of {pages}</span>
+      {step(1, 'fwd', 'Next page', page === pages - 1)}
+    </nav>
+  );
+}
+
 // ---------- Table ----------
 
 export interface Head {
@@ -256,7 +294,7 @@ function PhoneList({ hs, rows, lead, cols }: { hs: Head[]; rows: ReactNode[][]; 
   );
 }
 
-export function Table({ heads, rows, foot, empty = 'Nothing here yet.', lead, phoneCols = 2 }: {
+export function Table({ heads, rows: all, foot, empty = 'Nothing here yet.', lead, phoneCols = 2, whole }: {
   heads: (Head | string)[];
   rows: ReactNode[][];
   foot?: ReactNode;
@@ -265,12 +303,18 @@ export function Table({ heads, rows, foot, empty = 'Nothing here yet.', lead, ph
   lead?: (row: number) => ReactNode;
   /** How many labelled details stand side by side on phones. */
   phoneCols?: keyof typeof DETAIL_COLS;
+  /** Never split over pages: a statement that is read from top to bottom. */
+  whole?: boolean;
 }) {
   const phone = usePhone();
+  const { rows, ...pager } = usePages(all, whole ? Infinity : PAGE_ROWS);
+  const { start } = pager;
   const hs: Head[] = heads.map((h) => (typeof h === 'string' ? { label: h } : h));
   if (!rows.length) return <Empty>{empty}</Empty>;
-  if (phone) return <PhoneList hs={hs} rows={rows} lead={lead} cols={phoneCols} />;
+  if (phone) return <><Pager {...pager} /><PhoneList key={start} hs={hs} rows={rows} lead={lead && ((i) => lead(start + i))} cols={phoneCols} /></>;
   return (
+    <>
+    <Pager {...pager} />
     <div className="overflow-x-auto">
       <table className="w-full border-collapse">
         <thead>
@@ -288,7 +332,7 @@ export function Table({ heads, rows, foot, empty = 'Nothing here yet.', lead, ph
         </thead>
         <tbody>
           {rows.map((r, ri) => (
-            <tr key={ri} className="border-b border-line2 last:border-0">
+            <tr key={start + ri} className="border-b border-line2 last:border-0">
               {r.map((c, ci) => (
                 <td
                   key={ci}
@@ -303,6 +347,7 @@ export function Table({ heads, rows, foot, empty = 'Nothing here yet.', lead, ph
         {foot}
       </table>
     </div>
+    </>
   );
 }
 

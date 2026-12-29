@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Button, Card, Empty, PageHeader, Status } from '../../components/ui/primitives';
-import { Field, FieldGrid, FormModal, Input, Select, useToast } from '../../components/ui/forms';
+import { Field, FieldGrid, FormModal, Input, Pager, Select, usePages, useToast } from '../../components/ui/forms';
 import { CustomerLink } from '../../components/CustomerLink';
 import { APPT_STATUSES, saveAppt, setApptStatus, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
@@ -49,6 +49,8 @@ export function AppointmentsPage() {
     () => s.appts.filter((a) => a.date === day).sort((a, b) => (a.time < b.time ? -1 : 1)),
     [s.appts, day],
   );
+  const { rows: visits, ...pager } = usePages(list);
+  useEffect(() => pager.setPage(0), [day]);
 
   return (
     <>
@@ -93,8 +95,10 @@ export function AppointmentsPage() {
 
       <Card>
         {list.length ? (
+          <>
+          <Pager {...pager} />
           <ul className="grid">
-            {list.map((a) => (
+            {visits.map((a) => (
               <li key={a.id} className="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 border-b sm:grid-cols-[78px_minmax(0,1fr)_auto] border-line2 py-3 last:border-0">
                 <time className="num font-bold whitespace-nowrap">{time12(a.time)}</time>
                 <div className="min-w-0">
@@ -128,6 +132,7 @@ export function AppointmentsPage() {
               </li>
             ))}
           </ul>
+          </>
         ) : (
           <Empty>No visits on this day.</Empty>
         )}

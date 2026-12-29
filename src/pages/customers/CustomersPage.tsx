@@ -60,6 +60,7 @@ export function CustomersPage() {
       </div>
       <Card>
         <Table
+          key={`${filter}|${q}`}
           lead={(i) => (
             <span className="grid size-10 shrink-0 place-items-center rounded-full bg-blue2 text-sm font-bold text-blue">{initials(rows[i]?.name ?? '')}</span>
           )}

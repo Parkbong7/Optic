@@ -1,13 +1,13 @@
 // Reports (PDF p.2, p.6–7): finance, payments by mode, sales, stock, GST and customers for any period, profit and loss,
-// CSV download. Cancelled bills are left out of every total (PDF p.3).
+// PDF download. Cancelled bills are left out of every total (PDF p.3).
 
-import { useMemo, useState, type ReactNode } from 'react';
-import { Button, Card, Chips, KpiStrip, PageHeader, Status, Tabs } from '../../components/ui/primitives';
-import { Field, Input, Table } from '../../components/ui/forms';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { AsyncButton, Card, Chips, KpiStrip, PageHeader, Status, Tabs } from '../../components/ui/primitives';
+import { Field, Input, Table, useToast } from '../../components/ui/forms';
 import { TrendChart, HBars } from '../../components/charts/Charts';
 import { CustomerLink } from '../../components/CustomerLink';
-import { useDb } from '../../data/store';
-import { buildPdf, tableLines, type PdfLine } from '../../lib/pdf';
+import { downloadReportPdf, useDb } from '../../data/store';
+import type { ReportTable } from '../../lib/reportPdf';
 import { useAccess } from '../../hooks/useAccess';
 import { balance, modeTotals, stockAt } from '../../lib/billing';
 import { goods, stockStatus } from '../../lib/domain';
@@ -71,6 +71,7 @@ function buckets(r: Range): { label: string; from: string; to: string }[] {
 export function ReportsPage() {
   const s = useDb();
   const { can } = useAccess();
+  const toast = useToast();
   const [period, setPeriod] = useState<Period>('This month');
   const [custom, setCustom] = useState<Range>({ from: '', to: '' });
   const [tab, setTab] = useState<TabName>('Finance');
@@ -79,31 +80,19 @@ export function ReportsPage() {
 
   const report = useMemo(() => (valid ? buildReport(s, tab, range) : null), [s, tab, range.from, range.to, valid]);
 
-  const downloadPdf = () => {
+  const downloadPdf = async () => {
     if (!report) return;
-    const lines: PdfLine[] = [
-      { text: `${tab} report`, size: 15, bold: true },
-      { text: `Period: ${fmtDate(range.from)} to ${fmtDate(range.to)}`, size: 9 },
-      { text: `Demo Opticals, printed ${fmtDate(today())}`, size: 9 },
-      ...report.kpis.map((k): PdfLine => ({ text: `${k.label}: ${k.value}`, size: 9, gapBefore: 0 })),
-      ...tableLines(report.csv.heads, report.csv.rows, 8).map((l, i) => (i === 0 ? { ...l, gapBefore: 12 } : l)),
-    ];
-    const bytes = buildPdf(lines);
-    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${tab.toLowerCase()}-${range.from}-to-${range.to}.pdf`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const period = range.from === range.to ? fmtDate(range.from) : `${fmtDate(range.from)} to ${fmtDate(range.to)}`;
+    const err = await downloadReportPdf({ title: `${tab} report`, period, kpis: report.kpis, table: report.table }, `${tab.toLowerCase()}-${range.from}-to-${range.to}.pdf`);
+    if (err) toast.show(err);
   };
-
 
   return (
     <>
       <PageHeader
         title="Reports"
         sub={valid ? `${fmtDate(range.from)} to ${fmtDate(range.to)}` : 'Check the dates'}
-        actions={<Button onClick={downloadPdf} disabled={!report}>Download PDF</Button>}
+        actions={<AsyncButton busyText="Preparing…" onClick={downloadPdf} disabled={!report}>Download PDF</AsyncButton>}
       />
       <div className="mb-3.5">
         <Chips value={period} options={PERIODS} onChange={setPeriod} label="Period" />
@@ -122,7 +111,7 @@ export function ReportsPage() {
           {report && (
             <>
               {report.kpis.length > 0 && <KpiStrip items={report.kpis} />}
-              {report.body}
+              <Fragment key={`${tab}|${range.from}|${range.to}`}>{report.body}</Fragment>
             </>
           )}
         </>
@@ -135,10 +124,9 @@ export function ReportsPage() {
 interface Report {
   kpis: { label: string; value: string; note?: string }[];
   body: ReactNode;
-  csv: { heads: string[]; rows: string[][] };
+  /** The table in the PDF. */
+  table: ReportTable;
 }
-
-const plain = (n: number) => String(r2(n));
 
 function buildReport(s: DbState, tab: TabName, r: Range): Report {
   const IN = (d: string) => d >= r.from && d <= r.to;
@@ -159,12 +147,12 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
       sales: r2(sumBy(live.filter((x) => x.date >= b.from && x.date <= b.to), (x) => x.taxable + x.round)),
       expenses: r2(sumBy(exp.filter((x) => x.date >= b.from && x.date <= b.to), (x) => x.amt)),
     }));
-    const pl: [string, string][] = [
-      ['Sales before GST', inr(sales)],
-      ['Less cost of goods sold', inr(-cogs)],
-      ['Gross profit', inr(sales - cogs)],
-      ...groupSum(exp, (e) => e.cat, (e) => e.amt).map(([k, v]): [string, string] => ['Less ' + k, inr(-v)]),
-      [net < 0 ? 'Net loss' : 'Net profit', inr(net)],
+    const pl: [string, number][] = [
+      ['Sales before GST', sales],
+      ['Less cost of goods sold', -cogs],
+      ['Gross profit', sales - cogs],
+      ...groupSum(exp, (e) => e.cat, (e) => e.amt).map(([k, v]): [string, number] => ['Less ' + k, -v]),
+      [net < 0 ? 'Net loss' : 'Net profit', net],
     ];
     return {
       kpis: [
@@ -180,7 +168,7 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
           </Card>
           <div className="grid gap-4 lg:grid-cols-2">
             <Card title="Profit and loss">
-              <Table heads={['Line', { label: 'Amount', right: true }]} rows={pl.map(([a, b]) => [a, <span className="num">{b}</span>])} />
+              <Table whole heads={['Line', { label: 'Amount', right: true }]} rows={pl.map(([a, b]) => [a, <span className="num">{inr(b)}</span>])} />
             </Card>
             <Card title="Money received">
               <HBars rows={groupSum(pays, (p) => p.mode, (p) => p.amt)} format={inr} />
@@ -189,13 +177,14 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
           </div>
         </div>
       ),
-      csv: { heads: ['Line', 'Amount'], rows: pl.map(([a, b]) => [a.replace(/<[^>]+>/g, ''), b.replace(/[₹,]/g, '')]) },
+      table: { title: 'Profit and loss', heads: ['Line', 'Amount'], money: ['Amount'], rows: pl.map(([a, b]) => [a, Math.round(b)]), strong: [2, pl.length - 1] },
     };
   }
 
   if (tab === 'Payments') {
     const t = modeTotals(s.invoices, r.from, r.to, s.masters.modes);
     const rs = (n: number) => inr(n, n % 1 ? 2 : 0);
+    const note = 'Counted on the day the money was paid, including GST and balances on older bills. Cancelled bills are left out, and expenses are not subtracted.';
     return {
       kpis: [
         { label: 'Total received', value: rs(t.total) },
@@ -208,15 +197,18 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
             rows={t.days.map((d) => [fmtDate(d.date), ...t.modes.map((m) => <span className="num">{d.byMode[m] ? rs(d.byMode[m]) : '-'}</span>), <b className="num">{rs(d.total)}</b>])}
             empty="No money received in this period."
           />
-          <p className="mt-2.5 text-sm text-mute">Counted on the day the money was paid, including GST and balances on older bills. Cancelled bills are left out, and expenses are not subtracted.</p>
+          <p className="mt-2.5 text-sm text-mute">{note}</p>
         </Card>
       ),
-      csv: {
+      table: {
+        title: 'Received each day',
         heads: ['Date', ...t.modes, 'Total'],
-        rows: [
-          ...t.days.map((d) => [fmtDate(d.date), ...t.modes.map((m) => plain(d.byMode[m] ?? 0)), plain(d.total)]),
-          ['Total', ...t.modes.map((m) => plain(t.byMode[m] ?? 0)), plain(t.total)],
-        ],
+        money: [...t.modes, 'Total'],
+        rows: t.days.length
+          ? [...t.days.map((d) => [fmtDate(d.date), ...t.modes.map((m) => d.byMode[m] ?? 0), d.total]), ['Total', ...t.modes.map((m) => t.byMode[m] ?? 0), t.total]]
+          : [],
+        strong: [t.days.length],
+        note,
       },
     };
   }
@@ -252,9 +244,11 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
           </Card>
         </div>
       ),
-      csv: {
+      table: {
+        title: 'Sales by item',
         heads: ['Item', 'Sold', 'Sales before GST', 'Margin'],
-        rows: rows.map(([k, x]) => [k, String(x.qty), plain(x.taxable), plain(x.margin)]),
+        money: ['Sales before GST', 'Margin'],
+        rows: rows.map(([k, x]) => [k, x.qty, r2(x.taxable), r2(x.margin)]),
       },
     };
   }
@@ -292,7 +286,7 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
           />
         </Card>
       ),
-      csv: { heads: ['Item', 'Opening', 'Added', 'Sold', 'Adjusted', 'Closing', 'Value'], rows: rows.map((x) => x.slice(0, 7).map(String)) },
+      table: { title: 'Stock by item', heads: ['Item', 'Opening', 'Added', 'Sold', 'Adjusted', 'Closing', 'Value'], money: ['Value'], rows: rows.map((x) => x.slice(0, 7)) },
     };
   }
 
@@ -326,9 +320,11 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
           />
         </Card>
       ),
-      csv: {
+      table: {
+        title: 'GST by HSN code and rate',
+        money: ['Taxable', 'CGST', 'SGST', 'Total GST'],
         heads: ['HSN', 'Rate', 'Qty', 'Taxable', 'CGST', 'SGST', 'Total GST'],
-        rows: rows.map((x) => [x.hsn, String(x.rate), String(x.qty), plain(x.taxable), plain(x.tax / 2), plain(x.tax / 2), plain(x.tax)]),
+        rows: rows.map((x) => [x.hsn, `${x.rate}%`, x.qty, r2(x.taxable), r2(x.tax / 2), r2(x.tax / 2), r2(x.tax)]),
       },
     };
   }
@@ -336,12 +332,22 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
   // Customers
   const eXams = s.exams.filter((x) => IN(x.date));
   const newCust = s.customers.filter((c) => IN(c.since));
-  const owed = s.customers
-    .map((c) => ({ c, v: sumBy(s.invoices.filter((i) => i.cust === c.id), balance) }))
-    .filter((x) => x.v > 0)
-    .sort((p, q) => q.v - p.v);
+  // Every customer of the shop, whatever the period, by name.
+  const bills = new Map<string, { n: number; due: number }>();
+  for (const i of s.invoices) {
+    if (i.cancelled) continue;
+    const x = bills.get(i.cust) ?? { n: 0, due: 0 };
+    bills.set(i.cust, { n: x.n + 1, due: x.due + balance(i) });
+  }
+  const checked = new Map<string, string>();
+  for (const e of s.exams) if (e.date > (checked.get(e.cust) ?? '')) checked.set(e.cust, e.date);
+  const all = s.customers
+    .map((c) => ({ c, last: checked.has(c.id) ? fmtDate(checked.get(c.id)!) : '-', n: bills.get(c.id)?.n ?? 0, v: r2(bills.get(c.id)?.due ?? 0) }))
+    .sort((p, q) => p.c.name.localeCompare(q.c.name));
+  const owed = all.filter((x) => x.v > 0).sort((p, q) => q.v - p.v);
   return {
     kpis: [
+      { label: 'All customers', value: String(all.length), note: 'all dates' },
       { label: 'New customers', value: String(newCust.length) },
       { label: 'Eye checkups', value: String(eXams.length) },
       { label: 'Reminders sent', value: String(s.msgs.filter((m) => m.type === 'Checkup reminder' && IN(m.date)).length) },
@@ -349,18 +355,30 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
     ],
     body: (
       <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="All customers" className="lg:col-span-2">
+          <Table
+            heads={['Customer', { label: 'Mobile number', phone: 'sub' }, 'Last checkup', { label: 'Bills', right: true, phone: 'field' }, { label: 'Balance', right: true, phone: 'end' }]}
+            rows={all.map((x) => [<CustomerLink id={x.c.id} />, <span className="num whitespace-nowrap">{x.c.phone || '-'}</span>, x.last, <span className="num">{x.n}</span>, x.v ? <span className="num">{inr(x.v)}</span> : '-'])}
+            empty="No customers yet."
+          />
+        </Card>
         <Card title="Eye conditions seen">
           <HBars rows={groupSum(eXams.flatMap((x) => x.conds), (c) => c.name, () => 1)} format={(v) => String(v)} />
         </Card>
         <Card title="Customers with a balance">
           <Table
-            heads={['Customer', { label: 'Phone', phone: 'sub' }, { label: 'Balance', right: true }]}
+            heads={['Customer', { label: 'Mobile number', phone: 'sub' }, { label: 'Balance', right: true }]}
             rows={owed.map((x) => [<CustomerLink id={x.c.id} />, x.c.phone, <span className="num">{inr(x.v)}</span>])}
-            empty="Nothing in this period."
+            empty="Nobody has a balance."
           />
         </Card>
       </div>
     ),
-    csv: { heads: ['Customer', 'Phone', 'Balance'], rows: owed.map((x) => [x.c.name, x.c.phone, plain(x.v)]) },
+    table: {
+      title: 'All customers',
+      heads: ['Customer', 'Mobile number', 'Last checkup', 'Bills', 'Balance'],
+      money: ['Balance'],
+      rows: all.map((x) => [x.c.name, x.c.phone || '-', x.last, x.n, x.v]),
+    },
   };
 }

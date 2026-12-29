@@ -12,7 +12,7 @@
 import { useSyncExternalStore } from 'react';
 import { calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, splitPays, stockAt } from '../lib/billing';
 import { logoDataUrl } from '../lib/image';
-import { addDays, digits, today } from '../lib/format';
+import { addDays, digits, fmtDate, today } from '../lib/format';
 import { LIVE } from '../lib/firebase';
 import { whatsappOff } from '../lib/plan';
 import { ROLE_IDS, seedState } from './seed';
@@ -35,6 +35,7 @@ import {
   Stage,
   User,
 } from '../types';
+import type { ReportPdfInput } from '../lib/reportPdf';
 
 const DB_KEY = LIVE ? 'optical-crm-live-local-v1' : 'optical-crm-demo-v1';
 const DEVICE_KEY = 'optical-crm-device-id';
@@ -756,6 +757,17 @@ export async function downloadEyeReport(custId: string): Promise<string | null> 
     const v = eyeReportView(state, custId);
     if (!v) return 'No checkup yet.';
     savePdf(eyeReportPdf(v, state.company, await logoJpeg(state.company.logo)), v.fileName);
+    return null;
+  } catch {
+    return 'The PDF could not be made. Try again.';
+  }
+}
+
+/** Saves a report as a PDF file on this device, in the bill's design. Returns an error message, or null. */
+export async function downloadReportPdf(report: Omit<ReportPdfInput, 'printed' | 'by'>, fileName: string): Promise<string | null> {
+  try {
+    const [{ reportPdf }, { logoJpeg }] = await Promise.all([import('../lib/reportPdf'), import('../lib/image')]);
+    savePdf(reportPdf({ ...report, printed: fmtDate(today()), by: currentUser(state)?.name ?? '' }, state.company, await logoJpeg(state.company.logo)), fileName);
     return null;
   } catch {
     return 'The PDF could not be made. Try again.';
