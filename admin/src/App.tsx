@@ -6,11 +6,13 @@ import { onIdTokenChanged, signInWithPopup, signOut, type User } from 'firebase/
 import { auth, errorText, google } from './firebase';
 import { claimAdmin } from './lib/data';
 import { Button } from './components/ui';
+import { Loading } from './components/Glasses';
 import { HomePage } from './pages/HomePage';
 import { ShopsPage } from './pages/ShopsPage';
 import { ShopPage } from './pages/ShopPage';
 import { NewShopPage } from './pages/NewShopPage';
 import { PlansPage } from './pages/PlansPage';
+import { WalletPage } from './pages/WalletPage';
 
 type Session = { state: 'loading' } | { state: 'out'; error?: string } | { state: 'in'; user: User };
 
@@ -72,6 +74,7 @@ function Login({ error }: { error?: string | undefined }) {
 const NAV = [
   { to: '/', label: 'Home', end: true },
   { to: '/shops', label: 'Shops', end: false },
+  { to: '/money', label: 'WhatsApp money', end: false },
   { to: '/new', label: 'New shop', end: false },
   { to: '/plans', label: 'Plans', end: false },
 ];
@@ -113,6 +116,7 @@ function Shell({ user }: { user: User }) {
           <Route path="/" element={<HomePage />} />
           <Route path="/shops" element={<ShopsPage />} />
           <Route path="/shops/:id" element={<ShopPage />} />
+          <Route path="/money" element={<WalletPage />} />
           <Route path="/new" element={<NewShopPage />} />
           <Route path="/plans" element={<PlansPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
@@ -124,7 +128,7 @@ function Shell({ user }: { user: User }) {
 
 export function App() {
   const s = useSession();
-  if (s.state === 'loading') return <div className="grid min-h-full place-items-center text-mute">Loading…</div>;
+  if (s.state === 'loading') return <Loading className="min-h-dvh" />;
   if (s.state === 'out') return <Login error={s.error} />;
   return (
     <BrowserRouter>

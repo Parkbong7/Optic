@@ -1,7 +1,7 @@
 // Billing (PDF p.3): pick a customer (power shown), add items, discount, full or advance payment,
 // then Finish bill opens the GST popup. The bill saves in one step: number, stock, payment, lens orders.
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Button, Card, Chips, Empty, Pill, PageHeader, SearchBox, STATUS_TONE, TextButton } from '../../components/ui/primitives';
 import { Field, Input, Modal, Select, useToast } from '../../components/ui/forms';
@@ -21,7 +21,6 @@ export function BillingPage() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState('');
-  const [sku, setSku] = useState('');
   const [cat, setCat] = useState('All');
   const [gstOpen, setGstOpen] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -55,14 +54,6 @@ export function BillingPage() {
   const addItem = (id: string) => {
     const err = addToCart(id);
     if (err) toast.show(err);
-  };
-
-  const onSku = (e: FormEvent) => {
-    e.preventDefault();
-    const hit = s.products.find((p) => p.sku.toLowerCase() === sku.trim().toLowerCase());
-    if (!hit) return toast.show(`No item with SKU "${sku.trim()}".`);
-    addItem(hit.id);
-    setSku('');
   };
 
   const finish = () => {
@@ -238,18 +229,7 @@ export function BillingPage() {
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(330px,400px)]">
         <div className="min-w-0">
           <div className="mb-3 grid gap-2 sm:flex sm:flex-wrap">
-            <SearchBox value={q} onChange={setQ} placeholder="Search item, brand or SKU" />
-            <form onSubmit={onSku} className="flex gap-2 sm:w-[260px]">
-              <Input
-                aria-label="Scan or type SKU"
-                placeholder="Scan or type SKU, then Enter"
-                value={sku}
-                onChange={(e) => setSku(e.target.value)}
-                disabled={!editable}
-                className="min-h-11"
-              />
-              <Button type="submit" disabled={!editable || !sku.trim()}>Add</Button>
-            </form>
+            <SearchBox value={q} onChange={setQ} placeholder="Search item or brand" />
           </div>
           <div className="mb-3.5">
             <Chips value={cat} options={['All', ...s.masters.categories.map((c) => c.name)]} onChange={setCat} label="Category" />
@@ -273,8 +253,7 @@ export function BillingPage() {
                   )}
                   <b className="leading-tight">{p.name}</b>
                   <span className="text-[13px] text-mute">
-                    {p.sku}
-                    {p.brand ? `, ${p.brand}` : ''}
+                    {[p.sku, p.brand].filter(Boolean).join(', ')}
                   </span>
                   <span className="mt-auto flex flex-wrap items-end justify-between gap-x-1.5 gap-y-0.5 pt-2 font-bold">
                     <span className="num">{inr(p.price)}</span>

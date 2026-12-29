@@ -53,12 +53,24 @@ describe('blockReason', () => {
   });
 });
 
+describe('WhatsApp switch', () => {
+  const kinds = ['bill', 'pickup', 'reminder', 'chat'] as const;
+  it('stops every message when Optimize switches WhatsApp off', () => {
+    for (const kind of kinds) expect(blockReason({ ...standard, whatsapp: false }, kind, NO_USAGE, NO_USAGE)).toMatch(/switched off/);
+  });
+  it('is on when the plan does not say', () => {
+    expect(planOf({ plan: 'standard' })?.whatsapp).toBe(true);
+    expect(planOf({ plan: 'standard', whatsapp: false })?.whatsapp).toBe(false);
+    for (const kind of kinds) expect(blockReason(standard, kind, NO_USAGE, NO_USAGE)).toBeNull();
+  });
+});
+
 describe('planOf', () => {
   it('returns null without a document', () => expect(planOf(undefined)).toBeNull());
 
   it('reads limits and features, and ignores bad values', () => {
     const p = planOf({ plan: 'basic', name: 'Basic', status: 'odd', msgsPerDay: 100, remindersPerMonth: 'x', staff: -1, features: { chats: false, inventory: 'no' } });
-    expect(p).toEqual({ plan: 'basic', name: 'Basic', status: 'active', msgsPerDay: 100, remindersPerMonth: null, staff: null, features: { chats: false } });
+    expect(p).toEqual({ plan: 'basic', name: 'Basic', status: 'active', whatsapp: true, msgsPerDay: 100, remindersPerMonth: null, staff: null, features: { chats: false } });
   });
 });
 

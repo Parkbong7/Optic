@@ -14,6 +14,7 @@ import { calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, pai
 import { logoDataUrl } from '../lib/image';
 import { addDays, digits, today } from '../lib/format';
 import { LIVE } from '../lib/firebase';
+import { whatsappOff } from '../lib/plan';
 import { ROLE_IDS, seedState } from './seed';
 import {
   MODULE_KEYS,
@@ -739,17 +740,34 @@ async function billPdf(inv: Invoice): Promise<Uint8Array> {
   return invoicePdf(inv, state.company, state.customers.find((x) => x.id === inv.cust), state.orders, await logoJpeg(state.company.logo));
 }
 
+function savePdf(bytes: Uint8Array, name: string) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Saves the customer's eye report (last checkup) as a PDF file on this device. Returns an error message, or null. */
+export async function downloadEyeReport(custId: string): Promise<string | null> {
+  try {
+    const [{ eyeReportView }, { eyeReportPdf }, { logoJpeg }] = await Promise.all([import('../lib/eyeReport'), import('../lib/eyeReportPdf'), import('../lib/image')]);
+    const v = eyeReportView(state, custId);
+    if (!v) return 'No checkup yet.';
+    savePdf(eyeReportPdf(v, state.company, await logoJpeg(state.company.logo)), v.fileName);
+    return null;
+  } catch {
+    return 'The PDF could not be made. Try again.';
+  }
+}
+
 /** Saves the bill as a PDF file on this device. Returns an error message, or null. */
 export async function downloadInvoicePdf(invoiceId: string): Promise<string | null> {
   const inv = state.invoices.find((x) => x.id === invoiceId);
   if (!inv) return 'Bill not found.';
   try {
-    const url = URL.createObjectURL(new Blob([(await billPdf(inv)) as BlobPart], { type: 'application/pdf' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${inv.no.replace(/[^\w-]+/g, '-')}.pdf`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    savePdf(await billPdf(inv), `${inv.no.replace(/[^\w-]+/g, '-')}.pdf`);
     return null;
   } catch {
     return 'The PDF could not be made. Try again.';
@@ -802,7 +820,8 @@ function whenInvoice(id: string, ms = 15_000): Promise<boolean> {
  * or null when nothing was sent (no message needed).
  */
 export async function autoSendBill(invoiceId: string, canSend: boolean): Promise<string | null> {
-  if (state.wa.autoBill === false || !canSend) return null;
+  // Switched off by Optimize: the banner on every screen already says so.
+  if (state.wa.autoBill === false || !canSend || whatsappOff(state.plan)) return null;
   if (!(await whenInvoice(invoiceId))) return null;
   const inv = state.invoices.find((x) => x.id === invoiceId);
   const cust = inv?.cust ? state.customers.find((c) => c.id === inv.cust) : undefined;
@@ -892,7 +911,6 @@ export function advanceOrder(orderId: string): OrderStatus | null {
 
 export interface ProductInput {
   name: string;
-  sku: string;
   cat: string;
   brand: string;
   cost: number;
@@ -905,8 +923,6 @@ export interface ProductInput {
 }
 
 export function saveProduct(input: ProductInput, id?: string): string | null {
-  const dup = state.products.some((x) => x.id !== id && x.sku.toLowerCase() === input.sku.trim().toLowerCase());
-  if (dup) return 'This SKU is already used.';
   if (!input.name.trim()) return 'Enter an item name.';
   const service = input.cat === 'Services';
   let savedId = id ?? '';
@@ -914,7 +930,6 @@ export function saveProduct(input: ProductInput, id?: string): string | null {
     (d) => {
       const data = {
         name: input.name.trim(),
-        sku: input.sku.trim(),
         cat: input.cat,
         brand: input.brand,
         cost: input.cost,
@@ -929,7 +944,7 @@ export function saveProduct(input: ProductInput, id?: string): string | null {
         const p = d.products.find((x) => x.id === id);
         if (p) Object.assign(p, data);
       } else {
-        const p: Product = { id: nid(d, 'p'), ...data };
+        const p: Product = { id: nid(d, 'p'), sku: '', ...data };
         savedId = p.id;
         d.products.push(p);
         if (!LIVE && input.opening > 0 && !service) {

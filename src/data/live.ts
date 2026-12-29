@@ -8,10 +8,10 @@ import { ReCaptchaEnterpriseProvider, initializeAppCheck } from 'firebase/app-ch
 import {
   browserLocalPersistence,
   connectAuthEmulator,
-  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
   onAuthStateChanged,
   sendPasswordResetEmail,
-  setPersistence,
   signInWithCustomToken,
   signInWithEmailAndPassword,
   signOut,
@@ -57,7 +57,9 @@ const app = initializeApp(firebaseConfig);
 if (APP_CHECK_SITE_KEY && !USE_EMULATORS) {
   initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(APP_CHECK_SITE_KEY), isTokenAutoRefreshEnabled: true });
 }
-const auth = getAuth(app);
+// The sign-in is kept until the user signs out. Opening the app always starts at the PIN screen.
+// initializeAuth leaves out the pop-up sign-in code of getAuth, which this app does not use.
+const auth = initializeAuth(app, { persistence: [browserLocalPersistence, indexedDBLocalPersistence] });
 const db = getFirestore(app);
 const functions = getFunctions(app, FUNCTIONS_REGION);
 if (USE_EMULATORS) {
@@ -65,8 +67,6 @@ if (USE_EMULATORS) {
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
   connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 }
-// The sign-in is kept until the user signs out. Opening the app always starts at the PIN screen.
-const persistence = setPersistence(auth, browserLocalPersistence);
 
 // ---------- device identity ----------
 
@@ -165,11 +165,14 @@ let stopData: () => void = () => undefined;
 // function. Free for a shop: a few thousand calls a month against Google's 2 million free.
 const WARM = ['createInvoice', 'createLensOrder', 'collectPayment', 'stockMove', 'sendBill'];
 let warmTimer = 0;
-function warmUp() {
-  if (document.visibilityState !== 'visible') return;
-  for (const name of WARM) {
+function wake(names: string[]) {
+  if (USE_EMULATORS) return;
+  for (const name of names) {
     void fetch(`https://${FUNCTIONS_REGION}-${firebaseConfig.projectId}.cloudfunctions.net/${name}`, { mode: 'no-cors', keepalive: true }).catch(() => undefined);
   }
+}
+function warmUp() {
+  if (document.visibilityState === 'visible') wake(WARM);
 }
 function startWarm() {
   if (USE_EMULATORS || warmTimer) return;
@@ -193,10 +196,16 @@ function show(next: AuthStage, message = '') {
 
 const lockOnServer = () => call('lockApp')({}).catch(() => undefined);
 
-/** Fetches what the lock screen shows. A switched-off user is signed out. */
-async function locked(): Promise<void> {
+/**
+ * Fetches what the lock screen shows. A switched-off user is signed out.
+ * `locking` is a lock still on its way to the server. Both run at the same time, but the PIN pad
+ * waits for the lock too: a lock that arrived after the PIN would close the app again.
+ */
+async function locked(locking: Promise<unknown> = Promise.resolve()): Promise<void> {
+  const asked = call<unknown, SessionInfo>('sessionInfo')({ deviceId: deviceId(), deviceName: deviceName() });
+  await Promise.allSettled([asked, locking]);
   try {
-    info = (await call<unknown, SessionInfo>('sessionInfo')({ deviceId: deviceId(), deviceName: deviceName() })).data;
+    info = (await asked).data;
     show('locked');
   } catch (e) {
     const code = (e as { code?: string }).code;
@@ -216,7 +225,7 @@ function check(user: AuthUser): Promise<void> {
   if (checking?.uid !== user.uid) {
     info = null;
     show('checking');
-    checking = { uid: user.uid, done: lockOnServer().then(locked) };
+    checking = { uid: user.uid, done: locked(lockOnServer()) };
   }
   return checking.done;
 }
@@ -228,8 +237,7 @@ export async function lock(): Promise<void> {
   if (stage !== 'ready' && stage !== 'loading') return;
   show('checking');
   stopData();
-  await lockOnServer();
-  await locked();
+  await locked(lockOnServer());
 }
 
 export async function logout(): Promise<void> {
@@ -238,7 +246,6 @@ export async function logout(): Promise<void> {
 }
 
 export async function emailLogin(email: string, password: string): Promise<void> {
-  await persistence;
   const r = await signInWithEmailAndPassword(auth, email.trim(), password);
   await check(r.user);
 }
@@ -263,7 +270,6 @@ export async function unlock(pin: string): Promise<PinResult> {
 export async function pinLogin(userId: string, pin: string): Promise<LoginResult> {
   const r = (await call<unknown, LoginResult | { ok: true; token: string }>('pinLogin')({ deviceId: deviceId(), userId, pin })).data;
   if (!r.ok) return r;
-  await persistence;
   const c = await signInWithCustomToken(auth, (r as { token: string }).token);
   await check(c.user);
   return { ok: true };
@@ -446,6 +452,8 @@ const WA_KEYS = ['on', 'months', 'time', 'phoneId', 'template', 'pickupTemplate'
 
 export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'masters'>): void {
   hooks = h;
+  // Every opening needs the PIN, so its server function starts now, not after the PIN is typed.
+  wake(['unlock']);
   let subs: Unsubscribe[] = [];
   stopData = () => {
     stopWarm();

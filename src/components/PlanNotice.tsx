@@ -2,7 +2,7 @@
 // and a banner when the subscription is paused or today's WhatsApp messages are nearly used up.
 
 import { Icon } from './ui/Icon';
-import { FEATURE_LABEL, dailyMeter, isPaused, type PlanFeature } from '../lib/plan';
+import { FEATURE_LABEL, dailyMeter, isPaused, whatsappOff, type PlanFeature } from '../lib/plan';
 import type { DbState } from '../types';
 
 /** Shown in place of a screen or section that is not in the shop's plan. */
@@ -30,13 +30,21 @@ export function PlanTag() {
   );
 }
 
-/** Banner at the top of every screen when the subscription is paused or messages are nearly used up. */
+/** Banner at the top of every screen when the subscription is paused, WhatsApp is off or messages are nearly used up. */
 export function PlanBanner({ s }: { s: DbState }) {
   if (isPaused(s.plan)) {
     return (
       <div role="alert" className="mb-4 rounded-xl border border-[#f3c2bd] bg-[#fde8e6] px-4 py-3 text-[#b42318]">
         <b>Your Optimize CRM subscription is paused.</b> WhatsApp messages are not being sent. Your records are safe. Contact Optimize
         to restart it.
+      </div>
+    );
+  }
+  if (whatsappOff(s.plan)) {
+    return (
+      <div role="status" className="mb-4 rounded-xl border border-[#f0d9a8] bg-[#fdf0d5] px-4 py-3 text-[#8f5200]">
+        <b>WhatsApp messages are switched off.</b> Bills, reminders and replies are not sent on WhatsApp. Everything else works as usual.
+        Contact Optimize to switch them on.
       </div>
     );
   }

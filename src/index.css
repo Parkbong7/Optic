@@ -66,46 +66,28 @@
   }
 }
 
-/* Hourglass: sand runs for most of the turn, then the glass flips. Full top and full bottom are
-   mirror images, so the loop has no jump. */
-.hourglass {
-  animation: hourglass-turn 2.4s ease-in-out infinite;
-}
-.hourglass-top,
-.hourglass-bottom {
+/* Spectacles: the eyes look left, then right, then blink. */
+.glasses-eyes {
   transform-box: fill-box;
-  transform-origin: bottom;
+  transform-origin: center;
+  animation: glasses-look 1.8s ease-in-out infinite;
 }
-.hourglass-top {
-  animation: hourglass-drain 2.4s linear infinite;
+@keyframes glasses-look {
+  0%, 100% { transform: translateX(0); }
+  15%, 35% { transform: translateX(-1.6px); }
+  50%, 70% { transform: translateX(1.6px); }
+  82% { transform: translateX(0) scaleY(1); }
+  88% { transform: translateX(0) scaleY(0.1); }
+  94% { transform: translateX(0) scaleY(1); }
 }
-.hourglass-bottom {
-  animation: hourglass-fill 2.4s linear infinite;
-}
-.hourglass-stream {
-  animation: hourglass-stream 2.4s linear infinite;
-}
-@keyframes hourglass-turn {
-  0%, 80% { transform: rotate(0); }
-  100% { transform: rotate(180deg); }
-}
-@keyframes hourglass-drain {
-  0% { transform: scaleY(1); }
-  78%, 100% { transform: scaleY(0); }
-}
-@keyframes hourglass-fill {
-  0% { transform: scaleY(0); }
-  78%, 100% { transform: scaleY(1); }
-}
-@keyframes hourglass-stream {
-  0%, 76% { opacity: 1; }
-  78%, 100% { opacity: 0; }
-}
-/* People who ask their device for less motion: the glass stays upright, only the sand moves. */
+/* People who ask their device for less motion: the eyes only fade. */
 @media (prefers-reduced-motion: reduce) {
-  .hourglass {
-    animation: none;
+  .glasses-eyes {
+    animation-name: glasses-fade;
   }
+}
+@keyframes glasses-fade {
+  50% { opacity: 0.35; }
 }
 
 /* Print: only the bill prints. InvoiceModal puts a copy (.print-root) directly under <body>. */

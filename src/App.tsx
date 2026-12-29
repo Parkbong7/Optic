@@ -5,7 +5,8 @@ import { lazy, Suspense, useEffect, type ComponentType, type ReactNode } from 'r
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { AppShell } from './components/layout/AppShell';
 import { ToastProvider, useToast } from './components/ui/forms';
-import { Loading } from './components/ui/Hourglass';
+import { Loading } from './components/ui/Glasses';
+import { loadTrendChart } from './components/charts/Charts';
 import { Button } from './components/ui/primitives';
 import { useAccess } from './hooks/useAccess';
 import { currentUser, onDataError, sessionStatus, useDb } from './data/store';
@@ -14,8 +15,11 @@ import { MODULE_FEATURE, featureOn } from './lib/plan';
 import { PlanLocked } from './components/PlanNotice';
 import type { Level, ModuleKey } from './types';
 
+const screenLoaders: (() => Promise<unknown>)[] = [];
+
 /** Lazy-load one named export of a module. */
 function screen<T extends object>(load: () => Promise<T>, name: keyof T) {
+  screenLoaders.push(load);
   return lazy(async () => ({ default: (await load())[name] as ComponentType }));
 }
 
@@ -34,12 +38,31 @@ const WhatsAppPage = screen(() => import('./pages/whatsapp/WhatsAppPage'), 'What
 const ReportsPage = screen(() => import('./pages/reports/ReportsPage'), 'ReportsPage');
 const SettingsPage = screen(() => import('./pages/settings/SettingsPage'), 'SettingsPage');
 
+/**
+ * Fetches the other screens one by one while the browser is idle (for example while the PIN is being
+ * typed), so opening them later does not wait. Skipped when the device asks to save data.
+ */
+export function preloadScreens(): void {
+  if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+  const queue = [...screenLoaders, loadTrendChart];
+  const next = () => {
+    const load = queue.shift();
+    // A failed fetch is not reported here: the screen is fetched again when it is opened.
+    if (load) void load().catch(() => undefined).then(whenIdle);
+  };
+  const whenIdle = () => {
+    if ('requestIdleCallback' in window) window.requestIdleCallback(next, { timeout: 2000 });
+    else setTimeout(next, 100);
+  };
+  whenIdle();
+}
+
 /** Signed-in users only. Everyone else is sent to the PIN screen. */
 function SignedIn({ children }: { children: ReactNode }) {
   const s = useDb();
   const location = useLocation();
   // Live mode: wait while Firebase restores the session after a reload, or loads the user's data.
-  if (sessionStatus() !== 'ready') return <Loading />;
+  if (sessionStatus() !== 'ready') return <Loading className="min-h-dvh" />;
   if (!currentUser(s)) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   return <>{children}</>;
 }
@@ -92,7 +115,7 @@ export function App() {
     <ToastProvider>
       <DataErrors />
       <BrowserRouter>
-        <Suspense fallback={<Loading />}>
+        <Suspense fallback={<Loading className="min-h-dvh" />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route

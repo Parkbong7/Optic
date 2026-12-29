@@ -8,7 +8,7 @@ import { requireAccess } from './access.js';
 import { COL, REGION, WHATSAPP_TOKEN, company, db, waSettings } from './config.js';
 import { PlanBlocked, audit, createAndSend, deliver, messagesCol, type MessageDoc } from './messages.js';
 import { assertCanSend, countUsageNow, shopPlan } from './plan.js';
-import { PAUSED_TEXT, paused } from './planRules.js';
+import { stopReason } from './planRules.js';
 import { MetaError, sendText, uploadPdf } from './meta.js';
 import { runReminders, remindCustomer } from './reminders.js';
 import { istParts, waPhone } from './rules.js';
@@ -54,7 +54,8 @@ export const retryMessage = onCall(opts, async (req) => {
   if (m.kind === 'chat') throw new HttpsError('failed-precondition', 'Type the reply again in the chat.');
   const c = (await db.collection(COL.customers).doc(m.cust).get()).data();
   if (!c?.optIn) throw new HttpsError('failed-precondition', 'This customer has opted out.');
-  if (paused(await shopPlan())) throw new HttpsError('resource-exhausted', PAUSED_TEXT);
+  const stop = stopReason(await shopPlan());
+  if (stop) throw new HttpsError('resource-exhausted', stop);
   const result = await deliver(ref, await waSettings());
   await audit(who, 'Message tried again', m.type);
   return { result };

@@ -18,6 +18,8 @@ export interface ShopPlan {
   remindersPerMonth: number | null;
   /** Active staff logins, not counting the software owner's login. null = no limit. */
   staff: number | null;
+  /** false: Optimize has switched this shop's WhatsApp messages off. Missing = on. */
+  whatsapp?: boolean;
   /** A feature missing from the map is on. */
   features: Partial<Record<PlanFeature, boolean>>;
 }
@@ -48,7 +50,11 @@ export const paused = (p: ShopPlan | null): boolean => !!p && (p.status === 'sus
 
 export const featureOn = (p: ShopPlan | null, f: PlanFeature): boolean => !p || p.features?.[f] !== false;
 
+export const OFF_TEXT = 'WhatsApp messages are switched off for this shop. Contact Optimize to switch them on.';
 export const PAUSED_TEXT = 'Your Optimize CRM subscription is paused, so WhatsApp messages are not sent. Contact Optimize to restart it.';
+
+/** Why no message at all may go out now, or null: the subscription is paused or WhatsApp is switched off. */
+export const stopReason = (p: ShopPlan | null): string | null => (paused(p) ? PAUSED_TEXT : p?.whatsapp === false ? OFF_TEXT : null);
 
 /**
  * Why a new message of this kind may not be sent now, or null when it may.
@@ -56,7 +62,8 @@ export const PAUSED_TEXT = 'Your Optimize CRM subscription is paused, so WhatsAp
  */
 export function blockReason(p: ShopPlan | null, kind: Kind, day: UsageCounts, month: UsageCounts): string | null {
   if (!p) return null;
-  if (paused(p)) return PAUSED_TEXT;
+  const stop = stopReason(p);
+  if (stop) return stop;
   if (kind === 'reminder') {
     if (!featureOn(p, 'reminders')) return `Checkup reminders are not in the ${p.name} plan. Contact Optimize to upgrade.`;
     if (p.remindersPerMonth !== null && month.reminder >= p.remindersPerMonth) {
@@ -92,6 +99,7 @@ export function planOf(d: Record<string, unknown> | undefined): ShopPlan | null 
     msgsPerDay: lim(d.msgsPerDay),
     remindersPerMonth: lim(d.remindersPerMonth),
     staff: lim(d.staff),
+    whatsapp: d.whatsapp !== false,
     features,
   };
 }

@@ -8,7 +8,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { COL, REGION, TIME_ZONE, WHATSAPP_TOKEN, company, db, waSettings, type WaSettings } from './config.js';
 import { PlanBlocked, createAndSend, deliver, markSkipped, messagesCol, type MessageDoc } from './messages.js';
 import { shopPlan } from './plan.js';
-import { featureOn, paused } from './planRules.js';
+import { featureOn, stopReason } from './planRules.js';
 import {
   OPEN_APPT_STATUSES,
   istParts,
@@ -120,9 +120,9 @@ export async function runReminders(by: string, now = new Date()): Promise<RunSum
   const { date: today } = istParts(now);
   const summary: RunSummary = { date: today, sent: 0, failed: 0, skipped: {}, retried: 0 };
   if (!wa.on) return summary;
-  // Not in the plan, or the subscription is paused: nothing to send or retry today.
+  // Not in the plan, the subscription is paused, or WhatsApp is switched off: nothing to send or retry today.
   const plan = await shopPlan();
-  if (paused(plan) || !featureOn(plan, 'reminders')) return summary;
+  if (stopReason(plan) || !featureOn(plan, 'reminders')) return summary;
 
   summary.retried = await retryFailed(wa, today);
 

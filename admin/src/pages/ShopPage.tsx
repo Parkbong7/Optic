@@ -1,8 +1,12 @@
 // One shop: overview, usage, staff and roles, plan and payments.
 
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { WalletTab } from './WalletPage';
 import { AsyncButton, Button, Card, Field, Meter, PageHeader, Pill, Stat, StatusPill, Table, Tabs } from '../components/ui';
+import { WhatsappSwitch } from '../components/WhatsappSwitch';
+import { DeleteShop } from '../components/DeleteShop';
+import { Loading } from '../components/Glasses';
 import {
   FEATURE_LABEL,
   PLAN_FEATURES,
@@ -28,14 +32,15 @@ import {
   type Tenant,
 } from '../lib/data';
 
-const TABS = ['Overview', 'Usage', 'Staff and roles', 'Plan', 'Payments'] as const;
+const TABS = ['Overview', 'Usage', 'WhatsApp balance', 'Staff and roles', 'Plan', 'Payments'] as const;
 type Tab = (typeof TABS)[number];
 
 export function ShopPage() {
   const { id = '' } = useParams();
   const shop = useTenant(id);
   const plans = usePlans();
-  const [tab, setTab] = useState<Tab>('Overview');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'balance' ? 'WhatsApp balance' : 'Overview');
   const [details, setDetails] = useState<ShopDetails | null>(null);
   const [detailsError, setDetailsError] = useState('');
   const t = shop.data;
@@ -53,7 +58,7 @@ export function ShopPage() {
     if (live && (tab === 'Usage' || tab === 'Staff and roles') && !details) void load();
   }, [live, tab, details, load]);
 
-  if (shop.loading) return <p className="text-mute">Loading…</p>;
+  if (shop.loading) return <Loading />;
   if (!t) return <p>Shop not found. <Link to="/shops" className="text-blue underline">Back to shops</Link></p>;
   const plan = plans.data.find((p) => p.id === t.plan);
 
@@ -87,6 +92,7 @@ export function ShopPage() {
       <Tabs value={tab} options={TABS} onChange={setTab} />
       {tab === 'Overview' && <Overview t={t} plan={plan} />}
       {tab === 'Usage' && <UsageTab t={t} plan={plan} details={details} error={detailsError} reload={load} />}
+      {tab === 'WhatsApp balance' && (live ? <WalletTab t={t} /> : <NotLive t={t} />)}
       {tab === 'Staff and roles' && <StaffTab t={t} details={details} error={detailsError} reload={load} />}
       {tab === 'Plan' && <PlanTab t={t} plans={plans.data} />}
       {tab === 'Payments' && <PaymentsTab t={t} />}
@@ -164,6 +170,8 @@ function Overview({ t, plan }: { t: Tenant; plan: PlanTemplate | undefined }) {
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
             <dt className="text-mute">Firebase project</dt>
             <dd className="break-all">{t.projectId || '-'}</dd>
+            <dt className="text-mute">WhatsApp messages</dt>
+            <dd><WhatsappSwitch t={t} /></dd>
             <dt className="text-mute">WhatsApp number</dt>
             <dd>{!s ? '-' : s.phoneIdSet ? <Pill tone="ok">Connected</Pill> : <Pill tone="warn">Phone ID not set</Pill>}</dd>
             <dt className="text-mute">Checkup reminders</dt>
@@ -174,6 +182,7 @@ function Overview({ t, plan }: { t: Tenant; plan: PlanTemplate | undefined }) {
             <dd>{s?.error ? <span className="text-bad">{s.error}</span> : fmtWhen(s?.checkedAt)}</dd>
           </dl>
         </Card>
+        <DeleteShop t={t} />
       </div>
     </div>
   );
@@ -508,7 +517,7 @@ function PaymentsTab({ t }: { t: Tenant }) {
         <Table
           heads={['Date', 'Amount', 'Months', 'Paid by', 'Reference', 'Invoice']}
           rows={payments.data.map((p) => [fmtDate(p.date), <b>{inr(p.amount)}</b>, p.months, p.mode, p.ref || '-', p.invoiceNo || '-'])}
-          empty={payments.loading ? 'Loading…' : 'No payments yet.'}
+          empty={payments.loading ? <Loading className="" /> : 'No payments yet.'}
         />
       </Card>
     </div>
