@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calc, nextBillNumber, paid, balance } from './billing';
+import { calc, nextBillNumber, modeTotals, paid, balance, splitPays } from './billing';
 import type { Invoice, Product } from '../types';
 
 const product = (id: string, gst: number): Product => ({
@@ -54,5 +54,41 @@ describe('payments', () => {
     expect(paid(inv)).toBe(400);
     expect(balance(inv)).toBe(600);
     expect(balance({ ...inv, cancelled: true })).toBe(0);
+  });
+});
+
+describe('split payment', () => {
+  it('gives the rest to the first mode', () => {
+    expect(splitPays('2027-01-08', 3570, 'Cash', 'UPI', '2000')).toEqual([
+      { date: '2027-01-08', amt: 1570, mode: 'Cash' },
+      { date: '2027-01-08', amt: 2000, mode: 'UPI' },
+    ]);
+    expect(splitPays('d', 100, 'Cash', 'UPI', '33.33')).toMatchObject([{ amt: 66.67 }, { amt: 33.33 }]);
+  });
+  it('keeps one payment without a second mode', () => {
+    expect(splitPays('d', 500, 'Cash')).toEqual([{ date: 'd', amt: 500, mode: 'Cash' }]);
+  });
+  it('refuses a split that does not fit', () => {
+    for (const bad of ['', '0', '-5', 'x', '500', '501']) expect(typeof splitPays('d', 500, 'Cash', 'UPI', bad)).toBe('string');
+    expect(typeof splitPays('d', 500, 'UPI', 'UPI', '100')).toBe('string');
+  });
+});
+
+describe('money received by payment mode', () => {
+  const bill = (pays: { date: string; amt: number; mode: string }[], cancelled = false) => ({ pays, cancelled }) as unknown as Invoice;
+  it('totals each mode and each day, with split bills and old balances, without cancelled bills', () => {
+    const t = modeTotals([
+      bill([{ date: '2027-01-08', amt: 400.1, mode: 'Cash' }, { date: '2027-01-08', amt: 600.2, mode: 'UPI' }]),
+      bill([{ date: '2026-12-01', amt: 1000, mode: 'Cash' }, { date: '2027-01-09', amt: 500, mode: 'Old wallet' }]),
+      bill([{ date: '2027-01-08', amt: 9999, mode: 'Cash' }], true),
+    ], '2027-01-01', '2027-01-31', ['Cash', 'UPI', 'Card']);
+    expect(t.modes).toEqual(['Cash', 'UPI', 'Card', 'Old wallet']);
+    expect(t.byMode).toEqual({ Cash: 400.1, UPI: 600.2, 'Old wallet': 500 });
+    expect(t.counts).toEqual({ Cash: 1, UPI: 1, 'Old wallet': 1 });
+    expect(t.total).toBe(1500.3);
+    expect(t.days).toEqual([
+      { date: '2027-01-09', total: 500, byMode: { 'Old wallet': 500 } },
+      { date: '2027-01-08', total: 1000.3, byMode: { Cash: 400.1, UPI: 600.2 } },
+    ]);
   });
 });

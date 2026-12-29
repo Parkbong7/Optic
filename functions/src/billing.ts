@@ -102,3 +102,17 @@ export function moveOf(type: StockInType, qty: number): { type: 'Opening' | 'Pur
   if (type === 'Purchase') return { type: 'Purchase', qty };
   return { type: 'Adjustment', qty: type === 'Damage' ? -qty : qty };
 }
+
+/**
+ * The money taken with a bill, as one payment or split over two modes (part UPI, the rest cash).
+ * The second mode's amount is typed in; the first mode takes the rest, so the two always add up.
+ * Returns an error text when the split does not fit the amount.
+ */
+export function splitPays(date: string, amt: number, mode: string, mode2?: string | null, amt2?: string | number | null): { date: string; amt: number; mode: string }[] | string {
+  if (!mode2) return [{ date, amt, mode }];
+  const second = r2(Number(amt2));
+  if (mode2 === mode) return 'Choose two different payment modes.';
+  if (!(second > 0)) return `Enter the amount paid by ${mode2}.`;
+  if (!(second < amt)) return `The ${mode2} amount must be less than the ${amt} being paid. If it is all ${mode2}, remove the split.`;
+  return [{ date, amt: r2(amt - second), mode }, { date, amt: second, mode: mode2 }];
+}

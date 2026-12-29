@@ -50,3 +50,23 @@ describe('customer import', () => {
     expect(rows[1]?.error).toBe('Name is missing.');
   });
 });
+
+describe('split payment on a bill', () => {
+  it('saves the UPI part and the rest in cash, for full and advance payments', async () => {
+    const p = store.getState().products.find((x) => x.service)!;
+    const cust = store.getState().customers[0]!.id;
+    const bill = async (patch: object) => {
+      store.clearCart();
+      expect(store.addToCart(p.id)).toBeNull();
+      store.updateCart({ cust, mode: 'Cash', mode2: 'UPI', ...patch });
+      const r = await store.createInvoice(false);
+      return 'error' in r ? r.error : store.getState().invoices.find((i) => i.id === r.id)!;
+    };
+    const full = await bill({ amt2: '10' });
+    expect(full).toMatchObject({ pays: [{ mode: 'Cash', amt: p.price - 10 }, { mode: 'UPI', amt: 10 }] });
+    expect(await bill({ pay: 'Advance', adv: '50', amt2: '20' })).toMatchObject({ pays: [{ mode: 'Cash', amt: 30 }, { mode: 'UPI', amt: 20 }] });
+    expect(await bill({ amt2: String(p.price) })).toContain('must be less than');
+    expect(await bill({ amt2: '' })).toBe('Enter the amount paid by UPI.');
+    store.clearCart();
+  });
+});

@@ -7,7 +7,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { requireAccess } from './access.js';
 import { BRANCH, COL, REGION, db } from './config.js';
 import { audit } from './messages.js';
-import { billSeries, calc, discountOf, isLensProduct, r2, type CartLine, type ProductRow } from './billing.js';
+import { billSeries, calc, discountOf, isLensProduct, r2, splitPays, type CartLine, type ProductRow } from './billing.js';
 import { istParts } from './rules.js';
 
 const opts = { region: REGION, enforceAppCheck: process.env.ENFORCE_APP_CHECK === 'true' };
@@ -58,6 +58,9 @@ export interface CreateInvoiceInput {
   pay: 'Full' | 'Advance';
   adv: string;
   mode: string;
+  /** Split payment: the second mode and its amount. `mode` takes the rest. */
+  mode2?: string | null;
+  amt2?: string | null;
   lab: boolean;
   due: string;
 }
@@ -70,6 +73,7 @@ export const createInvoice = onCall(opts, async (req): Promise<{ id: string; no:
   const gst = d.gst === true;
   const cust = typeof d.cust === 'string' ? d.cust : '';
   const payMode = mode(d.mode);
+  const payMode2 = d.mode2 ? mode(d.mode2) : null;
   const advance = d.pay === 'Advance';
   if (advance && !cust) throw new HttpsError('invalid-argument', 'Choose a customer, so the balance can be collected later.');
   const date = istParts(new Date()).date;
@@ -119,6 +123,9 @@ export const createInvoice = onCall(opts, async (req): Promise<{ id: string; no:
     if (advance && !(amt > 0)) throw new HttpsError('invalid-argument', 'Enter the advance amount first.');
     if (amt > t.total) throw new HttpsError('invalid-argument', `The advance is more than the bill total of ${t.total}.`);
 
+    const pays: Pay[] | string = amt > 0 || payMode2 ? splitPays(date, amt, payMode, payMode2, d.amt2) : [];
+    if (typeof pays === 'string') throw new HttpsError('invalid-argument', pays);
+
     const prefix = String(company.get(gst ? 'gstPrefix' : 'billPrefix') ?? (gst ? 'INV' : 'BIL'));
     const series = billSeries(prefix, date);
     const counterRef = db.collection(COL.counters).doc(series.key);
@@ -128,7 +135,6 @@ export const createInvoice = onCall(opts, async (req): Promise<{ id: string; no:
     const now = Timestamp.now();
 
     tx.set(counterRef, { n, prefix, updatedAt: now });
-    const pays: Pay[] = amt > 0 ? [{ date, amt, mode: payMode }] : [];
     tx.create(invRef, {
       no,
       date,
@@ -138,7 +144,7 @@ export const createInvoice = onCall(opts, async (req): Promise<{ id: string; no:
       byUid: caller.uid,
       ...t,
       pays,
-      payDates: pays.map((p) => p.date),
+      payDates: [...new Set(pays.map((p) => p.date))],
       cancelled: false,
       createdAt: now,
       branchId: BRANCH,

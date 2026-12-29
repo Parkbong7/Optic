@@ -95,6 +95,14 @@ describe('stock and bills (phase 3)', () => {
     expect(r.no).toMatch(/^BIL\/\d\d-\d\d\/0001$/);
   });
 
+  it('a bill paid part by UPI and the rest in cash records both', async () => {
+    const cart = { gst: false, cust: '', lines: [{ p: 'lens', qty: 1, price: 1000 }], disc: '', dt: '₹', pay: 'Full', adv: '', mode: 'Cash', mode2: 'UPI', lab: false, due: '' };
+    expect(await errCode(fn('createInvoice')({ requestId: rid(), ...cart, amt2: '1000' }))).toBe('functions/invalid-argument');
+    const r = await fn<{ id: string }>('createInvoice')({ requestId: rid(), ...cart, amt2: '600' });
+    const inv = (await getDoc(doc(fs(), `invoices/${r.id}`))).data()!;
+    expect(inv.pays).toEqual([{ date: todayIst(), amt: 400, mode: 'Cash' }, { date: todayIst(), amt: 600, mode: 'UPI' }]);
+  });
+
   it('refuses to sell more than is in stock', async () => {
     const r = fn('createInvoice')({ requestId: rid(), gst: true, cust: '', lines: [{ p: 'frame', qty: 5, price: 1500 }], disc: '', dt: '₹', pay: 'Full', adv: '', mode: 'Cash', lab: false, due: '' });
     expect(await errCode(r)).toBe('functions/failed-precondition');
@@ -128,18 +136,19 @@ describe('stock and bills (phase 3)', () => {
     const inv = (await getDoc(doc(fs(), `invoices/${billId}`))).data()!;
     expect(inv).toMatchObject({ cancelled: true, why: 'Customer changed mind' });
     expect((await getDoc(doc(fs(), 'products/frame'))).get('qty')).toBe(2); // 3 - 1 - 1 (cash bill) + 1 back
-    expect((await getDoc(doc(fs(), 'products/lens'))).get('qty')).toBe(10);
+    expect((await getDoc(doc(fs(), 'products/lens'))).get('qty')).toBe(9); // 10 - 2 - 1 (split bill) + 2 back
     expect(await errCode(fn('cancelInvoice')({ invoiceId: billId, reason: 'again' }))).toBe('functions/failed-precondition');
   });
 });
 
 describe('expenses and daily totals (phase 4)', () => {
-  it("today's totals leave the cancelled bill out and count the cash bill", async () => {
+  it("today's totals leave the cancelled bill out and count the cash and split bills", async () => {
     await addDoc(collection(fs(), 'expenses'), { cat: 'Tea', amt: 120, date: todayIst(), status: 'Paid', mode: 'Cash', note: '', repeat: false, branchId: 'main' });
     await fn('rebuildTotals')({ from: todayIst(), to: todayIst() });
     const t = (await getDoc(doc(fs(), `dailyTotals/${todayIst()}`))).data()!;
-    // Left: the cash bill without GST (1500). Cancelled: the GST bill, and its payments.
-    expect(t).toMatchObject({ bills: 1, gstBills: 0, cancelled: 1, sales: 1500, cogs: 600, grossProfit: 900, collected: 1500, expensesPaid: 120 });
+    // Left: the cash bill (1500) and the split bill (400 cash + 600 UPI), both without GST. Cancelled: the GST bill, and its payments.
+    expect(t).toMatchObject({ bills: 2, gstBills: 0, cancelled: 1, sales: 2500, cogs: 1020, grossProfit: 1480, collected: 2500, expensesPaid: 120 });
+    expect(t.byMode).toEqual({ Cash: 1900, UPI: 600 });
   });
 });
 

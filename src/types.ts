@@ -304,6 +304,9 @@ export interface Cart {
   pay: 'Full' | 'Advance';
   adv: string;
   mode: PayMode;
+  /** Split payment: the second mode and its amount. `mode` takes the rest. Unset = one mode. */
+  mode2?: PayMode;
+  amt2?: string;
   lab: boolean;
   due: string;
 }

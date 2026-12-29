@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as app from '../../src/lib/billing';
 import { financialYear as appFy } from '../../src/lib/format';
-import { billSeries, calc, discountOf, financialYear, isLensProduct, type ProductRow } from './billing';
+import { billSeries, calc, discountOf, financialYear, isLensProduct, splitPays, type ProductRow } from './billing';
 
 const products: ProductRow[] = [
   { id: 'p1', name: 'Frame A', sku: 'F1', cat: 'Frames', hsn: '9003', cost: 600, gst: 5 },
@@ -43,5 +43,22 @@ describe('server bill maths matches the app', () => {
     expect(isLensProduct({ cat: 'Single vision lenses' })).toBe(true);
     expect(isLensProduct({ cat: 'Contact lenses' })).toBe(false);
     expect(isLensProduct({ cat: 'Frames' })).toBe(false);
+  });
+});
+
+describe('split payment', () => {
+  it('gives the rest to the first mode', () => {
+    expect(splitPays('2027-01-08', 3570, 'Cash', 'UPI', '2000')).toEqual([
+      { date: '2027-01-08', amt: 1570, mode: 'Cash' },
+      { date: '2027-01-08', amt: 2000, mode: 'UPI' },
+    ]);
+    expect(splitPays('d', 100, 'Cash', 'UPI', '33.33')).toMatchObject([{ amt: 66.67 }, { amt: 33.33 }]);
+  });
+  it('keeps one payment without a second mode', () => {
+    expect(splitPays('d', 500, 'Cash')).toEqual([{ date: 'd', amt: 500, mode: 'Cash' }]);
+  });
+  it('refuses a split that does not fit', () => {
+    for (const bad of ['', '0', '-5', 'x', '500', '501']) expect(typeof splitPays('d', 500, 'Cash', 'UPI', bad)).toBe('string');
+    expect(typeof splitPays('d', 500, 'UPI', 'UPI', '100')).toBe('string');
   });
 });

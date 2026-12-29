@@ -1,4 +1,4 @@
-// Reports (PDF p.2, p.6–7): finance, sales, stock, GST and customers for any period, profit and loss,
+// Reports (PDF p.2, p.6–7): finance, payments by mode, sales, stock, GST and customers for any period, profit and loss,
 // CSV download. Cancelled bills are left out of every total (PDF p.3).
 
 import { useMemo, useState, type ReactNode } from 'react';
@@ -9,7 +9,7 @@ import { CustomerLink } from '../../components/CustomerLink';
 import { useDb } from '../../data/store';
 import { buildPdf, tableLines, type PdfLine } from '../../lib/pdf';
 import { useAccess } from '../../hooks/useAccess';
-import { balance, stockAt } from '../../lib/billing';
+import { balance, modeTotals, stockAt } from '../../lib/billing';
 import { goods, stockStatus } from '../../lib/domain';
 import { addDays, addMonths, financialYear, fmtDate, fmtShort, inr, MONTHS, parseIso, r2, shortInr, today } from '../../lib/format';
 import { groupSum, sumBy } from '../../lib/util';
@@ -17,7 +17,7 @@ import type { DbState, Invoice } from '../../types';
 
 const PERIODS = ['Today', 'Last 7 days', 'This month', 'Last month', 'Last 3 months', 'Financial year', 'Custom'] as const;
 type Period = (typeof PERIODS)[number];
-const TABS = ['Finance', 'Sales', 'Stock', 'GST', 'Customers'] as const;
+const TABS = ['Finance', 'Payments', 'Sales', 'Stock', 'GST', 'Customers'] as const;
 type TabName = (typeof TABS)[number];
 
 interface Range {
@@ -190,6 +190,34 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
         </div>
       ),
       csv: { heads: ['Line', 'Amount'], rows: pl.map(([a, b]) => [a.replace(/<[^>]+>/g, ''), b.replace(/[₹,]/g, '')]) },
+    };
+  }
+
+  if (tab === 'Payments') {
+    const t = modeTotals(s.invoices, r.from, r.to, s.masters.modes);
+    const rs = (n: number) => inr(n, n % 1 ? 2 : 0);
+    return {
+      kpis: [
+        { label: 'Total received', value: rs(t.total) },
+        ...t.modes.map((m) => ({ label: m, value: rs(t.byMode[m] ?? 0), note: `${t.counts[m] ?? 0} payment${t.counts[m] === 1 ? '' : 's'}` })),
+      ],
+      body: (
+        <Card title="Received each day">
+          <Table
+            heads={['Date', ...t.modes.map((m) => ({ label: m, right: true })), { label: 'Total', right: true }]}
+            rows={t.days.map((d) => [fmtDate(d.date), ...t.modes.map((m) => <span className="num">{d.byMode[m] ? rs(d.byMode[m]) : '-'}</span>), <b className="num">{rs(d.total)}</b>])}
+            empty="No money received in this period."
+          />
+          <p className="mt-2.5 text-sm text-mute">Counted on the day the money was paid, including GST and balances on older bills. Cancelled bills are left out, and expenses are not subtracted.</p>
+        </Card>
+      ),
+      csv: {
+        heads: ['Date', ...t.modes, 'Total'],
+        rows: [
+          ...t.days.map((d) => [fmtDate(d.date), ...t.modes.map((m) => plain(d.byMode[m] ?? 0)), plain(d.total)]),
+          ['Total', ...t.modes.map((m) => plain(t.byMode[m] ?? 0)), plain(t.total)],
+        ],
+      },
     };
   }
 

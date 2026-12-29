@@ -10,7 +10,7 @@
 // cart stays in this browser.
 
 import { useSyncExternalStore } from 'react';
-import { calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, stockAt } from '../lib/billing';
+import { calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, splitPays, stockAt } from '../lib/billing';
 import { logoDataUrl } from '../lib/image';
 import { addDays, digits, today } from '../lib/format';
 import { LIVE } from '../lib/firebase';
@@ -585,6 +585,11 @@ export function checkCart(cart: Cart | null): BillCheck {
   if (disc > gross) return { ok: false, message: 'The discount is more than the bill.' };
   if (cart.pay === 'Advance' && !(Number(cart.adv) > 0)) return { ok: false, message: 'Enter the advance amount first.' };
   if (cart.pay === 'Advance' && !cart.cust) return { ok: false, message: 'Choose a customer, so the balance can be collected later.' };
+  if (cart.mode2) {
+    // A full payment's total is known only after the GST choice; createInvoice checks the split against it.
+    const split = splitPays('', cart.pay === 'Advance' ? Number(cart.adv) : Infinity, cart.mode, cart.mode2, cart.amt2);
+    if (typeof split === 'string') return { ok: false, message: split };
+  }
   return { ok: true };
 }
 
@@ -602,6 +607,8 @@ export async function createInvoice(gst: boolean): Promise<{ id: string } | { er
   const t = calc(cart.lines, disc, gst, state.products);
   const amt = cart.pay === 'Full' ? t.total : Number(cart.adv);
   if (amt > t.total) return { error: `The advance is more than the bill total of ${t.total.toLocaleString('en-IN')}.` };
+  const pays = splitPays(today(), amt, cart.mode, cart.mode2, cart.amt2);
+  if (typeof pays === 'string') return { error: pays };
   if (liveModule) {
     // The server numbers the bill, takes the stock and records the payment in one step (PDF p.3).
     // A second tap while the first is saving is refused, so one cart makes one bill.
@@ -635,7 +642,7 @@ export async function createInvoice(gst: boolean): Promise<{ id: string } | { er
         gst,
         by: currentUser(d)?.name ?? '',
         ...tt,
-        pays: [{ date, amt, mode: c.mode }],
+        pays,
         cancelled: false,
       };
       invId = inv.id;

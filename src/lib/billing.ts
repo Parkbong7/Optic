@@ -108,3 +108,54 @@ export const isLensProduct = (p: Product | undefined): boolean =>
   !!p && /lenses$/.test(p.cat) && p.cat !== 'Contact lenses';
 
 export const sumPayments = (pays: Pay[]): number => pays.reduce((t, p) => t + p.amt, 0);
+
+/**
+ * The money taken with a bill, as one payment or split over two modes (part UPI, the rest cash).
+ * The second mode's amount is typed in; the first mode takes the rest, so the two always add up.
+ * Returns an error text when the split does not fit the amount.
+ */
+export function splitPays(date: string, amt: number, mode: string, mode2?: string | null, amt2?: string | number | null): Pay[] | string {
+  if (!mode2) return [{ date, amt, mode }];
+  const second = r2(Number(amt2));
+  if (mode2 === mode) return 'Choose two different payment modes.';
+  if (!(second > 0)) return `Enter the amount paid by ${mode2}.`;
+  if (!(second < amt)) return `The ${mode2} amount must be less than the ${amt} being paid. If it is all ${mode2}, remove the split.`;
+  return [{ date, amt: r2(amt - second), mode }, { date, amt: second, mode: mode2 }];
+}
+
+export interface ModeTotals {
+  /** Every mode to show: the shop's own list first, then old modes that still have money in them. */
+  modes: string[];
+  total: number;
+  byMode: Record<string, number>;
+  /** Number of payments in each mode. */
+  counts: Record<string, number>;
+  /** Days with money received, newest first. */
+  days: { date: string; total: number; byMode: Record<string, number> }[];
+}
+
+/**
+ * Money received from `from` to `to` by payment mode, in total and for each day. Counted on the day
+ * it was paid, so balances on older bills are in; cancelled bills are out.
+ */
+export function modeTotals(invoices: Invoice[], from: string, to: string, shopModes: string[]): ModeTotals {
+  const byMode: Record<string, number> = {};
+  const counts: Record<string, number> = {};
+  const days = new Map<string, ModeTotals['days'][number]>();
+  for (const p of invoices.filter((i) => !i.cancelled).flatMap((i) => i.pays)) {
+    if (p.date < from || p.date > to || !p.amt) continue;
+    byMode[p.mode] = r2((byMode[p.mode] ?? 0) + p.amt);
+    counts[p.mode] = (counts[p.mode] ?? 0) + 1;
+    const d = days.get(p.date) ?? { date: p.date, total: 0, byMode: {} };
+    d.total = r2(d.total + p.amt);
+    d.byMode[p.mode] = r2((d.byMode[p.mode] ?? 0) + p.amt);
+    days.set(p.date, d);
+  }
+  return {
+    modes: [...new Set([...shopModes, ...Object.keys(byMode)])],
+    total: r2(Object.values(byMode).reduce((t, v) => t + v, 0)),
+    byMode,
+    counts,
+    days: [...days.values()].sort((a, b) => (a.date < b.date ? 1 : -1)),
+  };
+}

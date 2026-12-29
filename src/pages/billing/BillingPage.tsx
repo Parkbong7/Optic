@@ -10,10 +10,10 @@ import { InvoiceModal } from '../invoices/InvoiceModal';
 import { addToCart, autoSendBill, changeCartQty, checkCart, clearCart, createInvoice, newCart, updateCart, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
 import { useMedia } from '../../hooks/useMedia';
-import { calc, discountOf, isLensProduct, stockAt } from '../../lib/billing';
+import { calc, discountOf, isLensProduct, splitPays, stockAt } from '../../lib/billing';
 import { latestExam, stockStatus } from '../../lib/domain';
 import { inr, pw, today } from '../../lib/format';
-import type { Product } from '../../types';
+import type { Cart, Product } from '../../types';
 
 export function BillingPage() {
   const s = useDb();
@@ -70,6 +70,10 @@ export function BillingPage() {
     if (!check.ok) return toast.show(check.message ?? 'Check the bill.');
     setGstOpen(true);
   };
+
+  // Split payment: the first mode takes the rest, so picking the second mode there swaps the two.
+  const otherModes = s.masters.modes.filter((m) => m !== cart.mode);
+  const setMode = (mode: string) => updateCart(mode === cart.mode2 ? { mode, mode2: cart.mode } : { mode });
 
   const count = cart.lines.reduce((n, l) => n + l.qty, 0);
   const customer = cart.cust ? s.customers.find((c) => c.id === cart.cust)?.name ?? '' : 'Walk-in customer';
@@ -149,8 +153,8 @@ export function BillingPage() {
                 <option>Advance</option>
               </Select>
             </Field>
-            <Field label="Mode">
-              <Select value={cart.mode} disabled={!editable} onChange={(e) => updateCart({ mode: e.target.value })}>
+            <Field label={cart.mode2 ? 'Rest paid by' : 'Mode'}>
+              <Select value={cart.mode} disabled={!editable} onChange={(e) => setMode(e.target.value)}>
                 {s.masters.modes.map((m) => (
                   <option key={m}>{m}</option>
                 ))}
@@ -163,6 +167,33 @@ export function BillingPage() {
                 <Input type="number" min={0} value={cart.adv} disabled={!editable} onChange={(e) => updateCart({ adv: e.target.value })} />
               </Field>
             </div>
+          )}
+
+          {cart.mode2 ? (
+            <div className="mt-2">
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Part paid by">
+                  <Select value={cart.mode2} disabled={!editable} onChange={(e) => updateCart({ mode2: e.target.value })}>
+                    {otherModes.map((m) => (
+                      <option key={m}>{m}</option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label={`${cart.mode2} amount (₹)`}>
+                  <Input type="number" min={0} inputMode="decimal" value={cart.amt2 ?? ''} disabled={!editable} onChange={(e) => updateCart({ amt2: e.target.value })} />
+                </Field>
+              </div>
+              <p className="mt-1.5 text-[13px] text-mute">
+                The rest of the {cart.pay === 'Advance' ? 'advance' : 'bill'} is saved as {cart.mode}.{' '}
+                {editable && <TextButton onClick={() => updateCart({ mode2: undefined, amt2: undefined })}>Remove split</TextButton>}
+              </p>
+            </div>
+          ) : (
+            editable && otherModes.length > 0 && (
+              <div className="mt-2 text-sm">
+                <TextButton onClick={() => updateCart({ mode2: otherModes.includes('UPI') ? 'UPI' : otherModes[0], amt2: '' })}>Split between two modes</TextButton>
+              </div>
+            )
           )}
 
           {cart.cust && hasLens && (
@@ -275,6 +306,7 @@ export function BillingPage() {
         open={gstOpen}
         onClose={() => setGstOpen(false)}
         lines={cart.lines}
+        cart={cart}
         discount={discount}
         products={s.products}
         customerName={customer}
@@ -319,9 +351,10 @@ export function BillingPage() {
 }
 
 /** The last step: "With GST" or "Without GST", each with its own total (PDF p.3). */
-function GstChoiceModal({ open, onClose, lines, discount, products, customerName, onChoose }: {
+function GstChoiceModal({ open, onClose, cart, lines, discount, products, customerName, onChoose }: {
   open: boolean;
   onClose: () => void;
+  cart: Cart;
   lines: { p: string; qty: number; price: number }[];
   discount: number;
   products: Product[];
@@ -341,6 +374,13 @@ function GstChoiceModal({ open, onClose, lines, discount, products, customerName
   };
   const withGst = calc(lines, discount, true, products);
   const withoutGst = calc(lines, discount, false, products);
+  // What to take in each mode, for a split payment: it depends on the GST choice.
+  const splitText = (total: number) => {
+    if (!cart.mode2) return null;
+    const pays = splitPays('', cart.pay === 'Advance' ? Number(cart.adv) : total, cart.mode, cart.mode2, cart.amt2);
+    if (typeof pays === 'string') return <span className="mt-2 block text-sm font-semibold">{pays}</span>;
+    return <span className="num mt-2 block text-sm font-semibold">{[...pays].reverse().map((p) => `${p.mode} ${inr(p.amt, p.amt % 1 ? 2 : 0)}`).join(' + ')}</span>;
+  };
   const count = lines.reduce((t, l) => t + l.qty, 0);
   return (
     <Modal
@@ -365,6 +405,7 @@ function GstChoiceModal({ open, onClose, lines, discount, products, customerName
           <span className="num text-sm">
             Includes CGST {inr(withGst.tax / 2, 2)} and SGST {inr(withGst.tax / 2, 2)}
           </span>
+          {splitText(withGst.total)}
         </button>
         <button
           type="button"
@@ -376,6 +417,7 @@ function GstChoiceModal({ open, onClose, lines, discount, products, customerName
           <b className="block text-xl">{saving === false ? 'Saving bill…' : 'Without GST'}</b>
           <strong className="num my-2.5 block text-[30px] leading-tight">{inr(withoutGst.total)}</strong>
           <span className="text-sm">No tax lines on the bill</span>
+          {splitText(withoutGst.total)}
         </button>
       </div>
       <p className="mt-4 text-[13px] text-mute">
