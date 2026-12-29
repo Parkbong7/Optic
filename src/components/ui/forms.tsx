@@ -200,11 +200,12 @@ export function usePages<T>(rows: T[], size = PAGE_ROWS) {
   // Rows can go away while a later page is open.
   const page = Math.min(wanted, pages - 1);
   const start = page ? page * size : 0;
-  return { rows: rows.slice(start, start + size), start, page, pages, total: rows.length, setPage };
+  const shown = rows.slice(start, start + size);
+  return { rows: shown, start, end: start + shown.length, page, pages, total: rows.length, setPage };
 }
 
 /** Page buttons at the top right of a list. Nothing to show when the list fits on one page. */
-export function Pager({ start, page, pages, total, setPage }: Omit<ReturnType<typeof usePages>, 'rows'>) {
+export function Pager({ start, end, page, pages, total, setPage }: Omit<ReturnType<typeof usePages>, 'rows'>) {
   if (pages < 2) return null;
   const step = (by: number, icon: 'back' | 'fwd', label: string, off: boolean) => (
     <button
@@ -219,7 +220,7 @@ export function Pager({ start, page, pages, total, setPage }: Omit<ReturnType<ty
   );
   return (
     <nav aria-label="Pages" className="mb-2 flex items-center justify-end gap-2 text-sm">
-      <span className="num mr-1 text-mute" aria-live="polite">{start + 1}-{Math.min(start + PAGE_ROWS, total)} of {total}</span>
+      <span className="num mr-1 text-mute" aria-live="polite">{start + 1}-{end} of {total}</span>
       {step(-1, 'back', 'Previous page', page === 0)}
       <span className="num font-semibold whitespace-nowrap">Page {page + 1} of {pages}</span>
       {step(1, 'fwd', 'Next page', page === pages - 1)}

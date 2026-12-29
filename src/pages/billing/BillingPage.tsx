@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Button, Card, Chips, Empty, Pill, PageHeader, SearchBox, STATUS_TONE, TextButton } from '../../components/ui/primitives';
-import { Field, Input, Modal, Select, useToast } from '../../components/ui/forms';
+import { Field, Input, Modal, Pager, Select, usePages, useToast } from '../../components/ui/forms';
 import { CustomerFormModal } from '../customers/CustomerForm';
 import { InvoiceModal } from '../invoices/InvoiceModal';
 import { addToCart, autoSendBill, changeCartQty, checkCart, clearCart, createInvoice, newCart, updateCart, useDb } from '../../data/store';
@@ -14,6 +14,9 @@ import { calc, discountOf, isLensProduct, splitPays, stockAt } from '../../lib/b
 import { latestExam, stockStatus } from '../../lib/domain';
 import { inr, pw, today } from '../../lib/format';
 import type { Cart, Product } from '../../types';
+
+/** Item tiles on a page: fills whole rows of 2, 3 or 4 tiles. */
+const TILES = 12;
 
 export function BillingPage() {
   const s = useDb();
@@ -36,6 +39,8 @@ export function BillingPage() {
       (cat === 'All' || p.cat === cat) &&
       `${p.name} ${p.sku} ${p.brand}`.toLowerCase().includes(q.trim().toLowerCase()),
   );
+  const { rows: tiles, ...pager } = usePages(products, TILES);
+  useEffect(() => pager.setPage(0), [q, cat]);
   const discount = discountOf(cart.lines, cart.disc, cart.dt);
   const totals = calc(cart.lines, discount, false, s.products);
   const power = cart.cust ? latestExam(s, cart.cust) : undefined;
@@ -234,8 +239,9 @@ export function BillingPage() {
           <div className="mb-3.5">
             <Chips value={cat} options={['All', ...s.masters.categories.map((c) => c.name)]} onChange={setCat} label="Category" />
           </div>
+          <Pager {...pager} />
           <div className="grid grid-cols-[repeat(auto-fill,minmax(158px,1fr))] gap-2.5 max-sm:grid-cols-2">
-            {products.map((p) => {
+            {tiles.map((p) => {
               const inBill = cart.lines.find((l) => l.p === p.id)?.qty ?? 0;
               const have = (stock[p.id] ?? 0) - inBill;
               const blocked = !editable || (!p.service && have <= 0);
