@@ -265,6 +265,11 @@ describe('stock and bills (phase 3)', () => {
     await assertFails(updateDoc(doc(as('admin'), 'counters/INV26-27'), { n: 1 }));
     await assertSucceeds(getDoc(doc(as('staff'), 'invoices/i1')));
   });
+  it('card machine payments are written only by the server', async () => {
+    await assertFails(setDoc(doc(as('admin'), 'machinePays/x'), { status: 'saved' }));
+    await assertSucceeds(getDoc(doc(as('staff'), 'machinePays/x')));
+    await assertFails(getDoc(doc(as('viewer'), 'machinePays/x')));
+  });
   it('lens orders move one step at a time', async () => {
     await assertSucceeds(updateDoc(doc(as('admin'), 'lensOrders/o1'), { status: 'In lab' }));
     await assertFails(updateDoc(doc(as('admin'), 'lensOrders/o1'), { status: 'Delivered' }));

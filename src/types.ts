@@ -84,6 +84,57 @@ export interface WaSettings {
   autoBill?: boolean;
 }
 
+export interface CardMachine {
+  id: string;
+  /** What staff call it, such as "Counter 1". */
+  name: string;
+  provider: 'paytm' | 'pinelabs';
+  /** Paytm: terminal ID (TID). Pine Labs: Client ID. */
+  code: string;
+  /** Pine Labs: Store ID. */
+  store: string;
+}
+
+/** settings/cardMachine. The secret keys are on the server only. */
+export interface CardMachineSettings {
+  on: boolean;
+  /** Test mode uses the makers' test servers: no real money moves. */
+  test: boolean;
+  /** The payment modes that go to the machine. */
+  card: string;
+  upi: string;
+  paytmMid: string;
+  pineMerchantId: string;
+  machines: CardMachine[];
+}
+
+/** settings/upiQr: the shop's own UPI QR code, shown when a customer pays by `mode`. Empty vpa = off. */
+export interface UpiQrSettings {
+  /** The shop's UPI ID, such as shop@okhdfcbank. */
+  vpa: string;
+  /** The payee name in the QR code. */
+  name: string;
+  mode: string;
+}
+
+/** A payment sent to a card machine (see functions/src/machinePay.ts for what each status means). */
+export interface MachinePay {
+  id: string;
+  kind: 'bill' | 'receipt';
+  status: 'waiting' | 'saved' | 'failed' | 'stopped' | 'check' | 'refunded';
+  note: string;
+  amt: number;
+  mode: string;
+  machine: string;
+  provider: string;
+  test: boolean;
+  invoiceId: string;
+  /** Bill or receipt number, once saved. */
+  no: string;
+  /** Stopping needs a person to look at the machine first. */
+  confirm?: boolean;
+}
+
 export interface Category {
   name: string;
   hsn: string;
@@ -187,6 +238,9 @@ export interface Pay {
   date: string;
   amt: number;
   mode: PayMode;
+  /** Taken on a card machine: which maker's, and the bank's reference number. */
+  via?: string;
+  rrn?: string;
   /** Set on a balance paid after the bill: its own receipt number, like RCP/2026-27/0001. */
   no?: string;
   /** Who took it (receipts only). */
@@ -334,6 +388,12 @@ export interface DbState {
   cart: Cart | null;
   /** Optimize CRM subscription (settings/plan). Missing = no plan limits (demo, older shops). */
   plan?: ShopPlan | null;
+  /** Card machines (live mode only). Missing = never set up. */
+  cardMachine?: CardMachineSettings | null;
+  /** The shop's UPI QR code. Missing = never set up. */
+  upiQr?: UpiQrSettings | null;
+  /** Payments that came on a machine but have no bill: staff must decide. */
+  machinePays?: MachinePay[];
   /** Today's WhatsApp counters (usage/YYYY-MM-DD). */
   usage?: Usage | null;
 }

@@ -24,6 +24,21 @@ export const PIN_PEPPER = defineSecret('PIN_PEPPER');
 /** One-time code typed on the first-time setup screen. Delete it after setup if you like. */
 export const SETUP_CODE = defineSecret('SETUP_CODE');
 
+/** Paytm merchant key and Pine Labs security token, for the card machines (machinePay.ts). "not-set-yet" until the shop has them. */
+export const PAYTM_KEY = defineSecret('PAYTM_KEY');
+export const PINELABS_TOKEN = defineSecret('PINELABS_TOKEN');
+/** The makers' addresses. Change them in functions/.env if Paytm or Pine Labs gives the shop another one. */
+export const MACHINE_URLS = {
+  paytm: {
+    live: defineString('PAYTM_LIVE_URL', { default: 'https://securegw-edc.paytm.in' }),
+    test: defineString('PAYTM_TEST_URL', { default: 'https://securegw-stage.paytmpayments.in' }),
+  },
+  pinelabs: {
+    live: defineString('PINELABS_LIVE_URL', { default: 'https://www.plutuscloudservice.in:8201' }),
+    test: defineString('PINELABS_TEST_URL', { default: 'https://www.plutuscloudserviceuat.in:8201' }),
+  },
+};
+
 /** Every record carries a branch ID so more shops can be added later (PDF p.1). */
 export const BRANCH = 'main';
 
@@ -49,6 +64,7 @@ export const COL = {
   counters: 'counters',
   dailyTotals: 'dailyTotals',
   auditLog: 'auditLog',
+  machinePays: 'machinePays',
 } as const;
 
 /** settings/whatsapp (PDF p.4: "WhatsApp options"). Names match the frontend's WaSettings. */

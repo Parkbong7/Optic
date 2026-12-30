@@ -2,6 +2,7 @@
 // and a "More" sheet with everything else.
 
 import { InstallApp } from '../InstallApp';
+import { MachineWatch } from '../CardMachine';
 import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from '../ui/Icon';
@@ -255,6 +256,7 @@ export function AppShell() {
       <div className="min-w-0">
         <main className="mx-auto max-w-[1440px] px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-6 md:pb-16 lg:px-9">
           <PlanBanner s={s} />
+          {isLive && (hasAccess(currentRole(s), 'billing', 2) || hasAccess(currentRole(s), 'invoices', 2)) && <MachineWatch />}
           {/* The menu stays in place while a screen loads. */}
           <Suspense fallback={<Loading />}>
             <Outlet />

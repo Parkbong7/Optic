@@ -44,6 +44,34 @@ by the rules: checkups are never changed or deleted, lens orders move one step a
 server-kept fields (checkup dates, item quantity) cannot be set from a browser.
 The bill maths is the same as the app's; `src/billing.test.ts` checks the two agree.
 
+## Card machines (Paytm, Pine Labs)
+
+The amount goes from the bill to the machine; the bill is saved by the server when the machine approves.
+
+| Function | Kind | What it does |
+| --- | --- | --- |
+| `machineStart` | Callable, Billing or Invoices edit | Checks the bill fully (stock, amounts), keeps it in `machinePays/{id}`, then sends the amount to the machine. The same ID twice asks for money once. |
+| `machineStatus` | Callable | Asks Paytm or Pine Labs; when approved, saves the bill or receipt with the bank reference. |
+| `machineStop` | Callable | Pine Labs: cancels on the machine. Paytm has no cancel call, so staff confirm after looking at the machine. |
+| `machineResolve` | Callable | For money that came without a bill: save the bill, or record a refund. |
+| `machineSweep` | Scheduled, every 5 min | Finishes payments whose screen was closed. Checks a stopped payment for one day. |
+
+Only a clear answer ends a payment. An error, a lost connection or an undocumented code means "still waiting".
+
+**Setup for a shop**
+
+1. Ask the provider to switch on billing (ECR / cloud) integration for the shop's machine.
+   - Paytm gives: MID, terminal ID (TID) of each machine, and a 16-character merchant key.
+   - Pine Labs gives: Merchant ID, Client ID and Store ID of each machine, and a security token.
+2. Set the secret keys, only for the makers the shop uses, then deploy the functions:
+   `firebase functions:secrets:set PAYTM_KEY --project <shop project>` and
+   `firebase functions:secrets:set PINELABS_TOKEN --project <shop project>`
+3. In the app: Settings, Card machine. Enter the IDs, keep Test mode on, and try a payment with the provider's test machine.
+4. For real payments, set the live keys, deploy again, change the IDs and switch Test mode off. Take one small payment and refund it.
+
+Both secrets must exist before the functions deploy. `npm run deploy:all` and `tenant:create` add a `not-set-yet` placeholder
+where they are missing. If the provider gives the shop another address, change it in `functions/.env`.
+
 ## Phase 5: WhatsApp
 
 | Function | Kind | What it does |

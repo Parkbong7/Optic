@@ -30,6 +30,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   type DocumentData,
   type Unsubscribe,
@@ -39,10 +40,13 @@ import { APP_CHECK_SITE_KEY, FUNCTIONS_REGION, USE_EMULATORS, firebaseConfig } f
 import {
   MODULE_KEYS,
   type AuditEntry,
+  type CardMachineSettings,
+  type UpiQrSettings,
   type Cart,
   type Company,
   type DbState,
   type Level,
+  type MachinePay,
   type Masters,
   type Msg,
   type Role,
@@ -332,6 +336,8 @@ const strip = <T extends object>(o: T) => JSON.parse(JSON.stringify(o)) as Docum
 
 export const saveCompany = (c: Company) => setDoc(doc(db, 'settings/company'), strip(c), { merge: true });
 export const saveWa = (w: WaSettings) => setDoc(doc(db, 'settings/whatsapp'), strip(w), { merge: true });
+export const saveCardMachine = (c: CardMachineSettings) => setDoc(doc(db, 'settings/cardMachine'), strip(c));
+export const saveUpiQr = (q: UpiQrSettings) => setDoc(doc(db, 'settings/upiQr'), strip(q));
 export const setWaOn = (on: boolean) => updateDoc(doc(db, 'settings/whatsapp'), { on });
 export const saveMasters = (m: Masters) => setDoc(doc(db, 'masters/lists'), strip(m));
 export const saveRole = (r: Role) => setDoc(doc(db, `roles/${r.id}`), { name: r.name, perms: r.perms });
@@ -393,14 +399,17 @@ export const setOrderStatus = (orderId: string, status: string) => updateDoc(doc
 /** A random ID per request, so a call repeated after a dropped connection saves once. */
 export const requestId = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-export async function createInvoice(cart: Cart, gst: boolean): Promise<{ id: string; no: string }> {
-  const r = await call<unknown, { id: string; no: string }>('createInvoice')({ requestId: requestId(), ...cart, gst });
+export async function createInvoice(cart: Cart, gst: boolean, reqId = requestId()): Promise<{ id: string; no: string }> {
+  const r = await call<unknown, { id: string; no: string }>('createInvoice')({ requestId: reqId, ...cart, gst });
   return r.data;
 }
 export async function collectPayment(invoiceId: string, amt: number, mode: string, reqId: string): Promise<string> {
   const r = await call<unknown, { receipt: string }>('collectPayment')({ requestId: reqId, invoiceId, amt, mode });
   return r.data.receipt;
 }
+// Card machines: every call returns how the payment stands now.
+export const machineCall = async (name: 'machineStart' | 'machineStatus' | 'machineStop' | 'machineResolve', input: Record<string, unknown>) =>
+  (await call<unknown, MachinePay>(name)(input)).data;
 export const cancelInvoice = (invoiceId: string, reason: string) => call('cancelInvoice')({ invoiceId, reason });
 export const createLensOrder = (input: { cust: string; item: string; lab: string; due: string }, reqId?: string) =>
   call('createLensOrder')({ requestId: reqId ?? requestId(), ...input });
@@ -544,6 +553,26 @@ export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'mast
         },
         quiet,
       ),
+      onSnapshot(
+        doc(db, 'settings/cardMachine'),
+        (s) => h.apply({ cardMachine: (s.data() as CardMachineSettings | undefined) ?? null }),
+        quiet,
+      ),
+      onSnapshot(
+        doc(db, 'settings/upiQr'),
+        (s) => h.apply({ upiQr: (s.data() as UpiQrSettings | undefined) ?? null }),
+        quiet,
+      ),
+      onSnapshot(
+        query(collection(db, 'machinePays'), where('open', '==', true)),
+        (s) =>
+          h.apply({
+            machinePays: s.docs
+              .map((d) => ({ ...d.data(), id: d.id, machine: String(d.get('machine')?.name ?? ''), provider: String(d.get('machine')?.provider ?? '') }) as MachinePay)
+              .filter((p) => p.status === 'check'),
+          }),
+        quiet,
+      ),
       // Optimize CRM subscription and today's WhatsApp counters (written by the admin panel and the server).
       onSnapshot(
         doc(db, 'settings/plan'),
@@ -605,6 +634,7 @@ const EMPTY_RECORDS: Partial<DbState> = {
   orders: [],
   expenses: [],
   msgs: [],
+  machinePays: [],
 };
 
 const by = <T,>(...keys: ((x: T) => string | number)[]) => (xs: T[]) =>

@@ -5,7 +5,8 @@
 //   gcloud auth application-default login      (lets these scripts read and update the admin panel's shops)
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initializeApp } from 'firebase-admin/app';
@@ -144,8 +145,25 @@ export function buildShopApp(webConfig) {
   if (!found) throw new Error(`The build does not contain ${webConfig.projectId}. Nothing was deployed.`);
 }
 
+/** The card machine keys must exist before the functions deploy. Shops without a machine get a placeholder; a real key is never replaced. */
+function ensureMachineKeys(projectId) {
+  for (const name of ['PAYTM_KEY', 'PINELABS_TOKEN']) {
+    const found = run('firebase', ['functions:secrets:get', name, '--project', projectId], { quiet: true, ok: ['not found', 'NOT_FOUND', 'does not exist', 'No secret'] });
+    if (found !== null) continue;
+    const dir = mkdtempSync(join(tmpdir(), 'opt-'));
+    try {
+      const file = join(dir, name);
+      writeFileSync(file, 'not-set-yet');
+      run('firebase', ['functions:secrets:set', name, '--project', projectId, '--data-file', file, '--non-interactive'], { quiet: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+}
+
 /** Deploys rules, indexes, functions and the built app to one shop project. Retries once (first deploys often wait for Google permissions). */
 export async function deployShop(projectId) {
+  ensureMachineKeys(projectId);
   const args = ['deploy', '--project', projectId, '--only', 'firestore,storage,functions,hosting', '--force', '--non-interactive'];
   try {
     run('firebase', args);

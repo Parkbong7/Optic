@@ -14,11 +14,15 @@ import { calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, pai
 import { logoDataUrl } from '../lib/image';
 import { addDays, digits, fmtDate, today } from '../lib/format';
 import { LIVE } from '../lib/firebase';
+import { newRequestId } from '../lib/requestId';
 import { whatsappOff } from '../lib/plan';
 import { ROLE_IDS, seedState } from './seed';
 import {
   MODULE_KEYS,
   type ApptStatus,
+  type CardMachineSettings,
+  type UpiQrSettings,
+  type Pay,
   type Cart,
   Category,
   Customer,
@@ -27,6 +31,7 @@ import {
   Invoice,
   Level,
   LensOrder,
+  MachinePay,
   Masters,
   ModuleKey,
   OrderStatus,
@@ -601,7 +606,7 @@ export function checkCart(cart: Cart | null): BillCheck {
  */
 let savingBill = false;
 
-export async function createInvoice(gst: boolean): Promise<{ id: string } | { error: string }> {
+export async function createInvoice(gst: boolean, reqId?: string): Promise<{ id: string } | { error: string }> {
   const cart = state.cart;
   const check = checkCart(cart);
   if (!check.ok || !cart) return { error: check.message ?? 'Add an item first.' };
@@ -618,7 +623,7 @@ export async function createInvoice(gst: boolean): Promise<{ id: string } | { er
     savingBill = true;
     const m = await liveModule;
     try {
-      const r = await m.createInvoice(cart, gst);
+      const r = await m.createInvoice(cart, gst, reqId);
       commit((d) => (d.cart = null));
       return { id: r.id };
     } catch (e) {
@@ -678,6 +683,92 @@ export async function createInvoice(gst: boolean): Promise<{ id: string } | { er
     { action: gst ? 'Bill saved (with GST)' : 'Bill saved (without GST)', record: findName(cart.cust) },
   );
   return { id: invId };
+}
+
+// ---------- card machines (live mode): the server sends the amount and saves the bill when it is approved ----------
+
+/** One payment to take on a machine. `id` is also the ID of the bill or receipt it makes. */
+export interface MachineJob {
+  id: string;
+  kind: 'bill' | 'receipt';
+  amt: number;
+  mode: string;
+  input: Record<string, unknown>;
+}
+
+/** The payment this browser is waiting for, kept so a reload or a crash finds it again. */
+const MACHINE_KEY = 'optical-crm-machine-payment';
+export function pendingMachine(): { id: string; kind: MachineJob['kind'] } | null {
+  try {
+    return JSON.parse(localStorage.getItem(MACHINE_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+export const forgetMachine = () => localStorage.removeItem(MACHINE_KEY);
+
+export function usesMachine(mode: string): boolean {
+  const c = state.cardMachine;
+  return LIVE && !!c?.on && c.machines.length > 0 && (mode === c.card || mode === c.upi);
+}
+
+export const usesUpiQr = (mode: string): boolean => !!state.upiQr?.vpa && mode === state.upiQr.mode;
+
+/** The payments the current bill would be saved with, for this GST choice. */
+export function billPayments(gst: boolean): Pay[] | { error: string } {
+  const cart = state.cart;
+  const check = checkCart(cart);
+  if (!check.ok || !cart) return { error: check.message ?? 'Add an item first.' };
+  const t = calc(cart.lines, discountOf(cart.lines, cart.disc, cart.dt), gst, state.products);
+  const amt = cart.pay === 'Full' ? t.total : Number(cart.adv);
+  if (amt > t.total) return { error: `The advance is more than the bill total of ${t.total.toLocaleString('en-IN')}.` };
+  const pays = splitPays(today(), amt, cart.mode, cart.mode2, cart.amt2);
+  return typeof pays === 'string' ? { error: pays } : pays;
+}
+
+/**
+ * The part of the current bill to take on the machine; null when none of it goes there.
+ * `received` is a mode whose money has already come, by the UPI QR code.
+ */
+export function billMachineJob(gst: boolean, received?: string): MachineJob | null | { error: string } {
+  const pays = billPayments(gst);
+  if ('error' in pays) return pays;
+  const parts = pays.filter((p) => p.amt > 0 && p.mode !== received && usesMachine(p.mode));
+  if (parts.length > 1) return { error: 'Only one part can go to the card machine. Take the first part as an advance, then use Collect balance for the rest.' };
+  const part = parts[0];
+  return part ? { id: newRequestId(), kind: 'bill', amt: part.amt, mode: part.mode, input: { ...state.cart, gst, ...(received ? { received } : {}) } } : null;
+}
+
+export async function machineAction(
+  name: 'machineStart' | 'machineStatus' | 'machineStop' | 'machineResolve',
+  input: Record<string, unknown> & { id: string; kind?: MachineJob['kind'] },
+): Promise<MachinePay | { error: string; code: string }> {
+  const m = await (liveModule as Promise<LiveModule>);
+  if (name === 'machineStart') localStorage.setItem(MACHINE_KEY, JSON.stringify({ id: input.id, kind: input.kind }));
+  try {
+    const p = await m.machineCall(name, input);
+    if (p.status !== 'waiting' && pendingMachine()?.id === p.id) {
+      forgetMachine();
+      // The cart became this bill.
+      if (p.kind === 'bill' && p.status === 'saved') commit((d) => (d.cart = null));
+    }
+    return p;
+  } catch (e) {
+    // The caller decides whether this means the payment never started.
+    const code = String((e as { code?: string })?.code ?? '');
+    return { error: m.errorText(e), code };
+  }
+}
+
+export function saveCardMachine(c: CardMachineSettings): void {
+  commit((d) => (d.cardMachine = c), { action: 'Card machine settings saved', record: c.on ? 'On' : 'Off' });
+  toLive((m) => m.saveCardMachine(c));
+}
+
+export function saveUpiQr(q: UpiQrSettings): void {
+  // The UPI ID goes in the audit log: changing it changes where the shop's money goes.
+  commit((d) => (d.upiQr = q), { action: 'UPI QR settings saved', record: q.vpa || 'Off' });
+  toLive((m) => m.saveUpiQr(q));
 }
 
 /**

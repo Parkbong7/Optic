@@ -164,6 +164,11 @@ service cloud.firestore {
       allow read: if can('invoices', 1) || can('billing', 1) || can('reports', 1) || can('customers', 1);
       allow write: if false;
     }
+    // ---------- payments sent to a card machine: written only by Cloud Functions ----------
+    match /machinePays/{id} {
+      allow read: if can('billing', 1) || can('invoices', 1);
+      allow write: if false;
+    }
     match /counters/{id} {
       allow read, write: if false;
     }

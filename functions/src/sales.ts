@@ -4,7 +4,7 @@
 
 import { FieldValue, Timestamp, type DocumentReference } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
-import { requireAccess } from './access.js';
+import { requireAccess, type Caller } from './access.js';
 import { BRANCH, COL, REGION, db } from './config.js';
 import { audit } from './messages.js';
 import { billSeries, calc, discountOf, isLensProduct, r2, splitPays, type CartLine, type ProductRow } from './billing.js';
@@ -16,6 +16,28 @@ export interface Pay {
   date: string;
   amt: number;
   mode: string;
+  /** Taken on a card machine: which one, and the bank's numbers, for matching with the settlement report. */
+  via?: string;
+  rrn?: string;
+  auth?: string;
+}
+
+/** A payment the card machine approved, to be saved with the bill or receipt it was for. */
+export interface MachinePaid {
+  /** The mode chosen on the screen, and the mode to save (the customer may have paid by UPI instead of card). */
+  mode: string;
+  saveAs: string;
+  amt: number;
+  via: string;
+  rrn: string;
+  auth: string;
+}
+
+/** Marks the machine's part of the payment. Refuses if the amount is no longer what the machine took. */
+function withMachine(pays: Pay[], m: MachinePaid): Pay[] {
+  const i = pays.findIndex((p) => p.mode === m.mode && p.amt === m.amt);
+  if (i < 0) throw new HttpsError('failed-precondition', `The bill amount changed after ${m.amt} was paid on the machine.`);
+  return pays.map((p, k) => (k === i ? { ...p, mode: m.saveAs, via: m.via, rrn: m.rrn, auth: m.auth } : p));
 }
 
 /** A client-made random ID: the same request sent twice (a retry after a dropped connection) saves once. */
@@ -67,7 +89,16 @@ export interface CreateInvoiceInput {
 
 export const createInvoice = onCall(opts, async (req): Promise<{ id: string; no: string }> => {
   const caller = await requireAccess(req, 'billing', 2);
-  const d = (req.data ?? {}) as Partial<CreateInvoiceInput>;
+  const { id, no } = await saveInvoice(caller, (req.data ?? {}) as Partial<CreateInvoiceInput>);
+  return { id, no };
+});
+
+type Who = Pick<Caller, 'uid' | 'name'>;
+
+/** Checks a bill completely without saving it. Returns the payments it would record. */
+export const checkInvoice = async (caller: Who, d: Partial<CreateInvoiceInput>): Promise<Pay[]> => (await saveInvoice(caller, d, null, true)).pays;
+
+export async function saveInvoice(caller: Who, d: Partial<CreateInvoiceInput>, machine: MachinePaid | null = null, checkOnly = false): Promise<{ id: string; no: string; pays: Pay[] }> {
   const id = requestId(d.requestId);
   const lines = cartLines(d.lines);
   const gst = d.gst === true;
@@ -86,7 +117,7 @@ export const createInvoice = onCall(opts, async (req): Promise<{ id: string; no:
 
   const result = await db.runTransaction(async (tx) => {
     const existing = await tx.get(invRef);
-    if (existing.exists) return { id, no: String(existing.get('no')) };
+    if (existing.exists) return { id, no: String(existing.get('no')), pays: (existing.get('pays') ?? []) as Pay[] };
 
     const [company, custDoc, ...pdocs] = await Promise.all([
       tx.get(db.collection(COL.settings).doc('company')),
@@ -123,8 +154,10 @@ export const createInvoice = onCall(opts, async (req): Promise<{ id: string; no:
     if (advance && !(amt > 0)) throw new HttpsError('invalid-argument', 'Enter the advance amount first.');
     if (amt > t.total) throw new HttpsError('invalid-argument', `The advance is more than the bill total of ${t.total}.`);
 
-    const pays: Pay[] | string = amt > 0 || payMode2 ? splitPays(date, amt, payMode, payMode2, d.amt2) : [];
-    if (typeof pays === 'string') throw new HttpsError('invalid-argument', pays);
+    const split: Pay[] | string = amt > 0 || payMode2 ? splitPays(date, amt, payMode, payMode2, d.amt2) : [];
+    if (typeof split === 'string') throw new HttpsError('invalid-argument', split);
+    if (checkOnly) return { id, no: '', pays: split };
+    const pays = machine ? withMachine(split, machine) : split;
 
     const prefix = String(company.get(gst ? 'gstPrefix' : 'billPrefix') ?? (gst ? 'INV' : 'BIL'));
     const series = billSeries(prefix, date);
@@ -163,11 +196,11 @@ export const createInvoice = onCall(opts, async (req): Promise<{ id: string; no:
         }
       }
     }
-    return { id, no };
+    return { id, no, pays };
   });
-  await audit(caller.name, gst ? 'Bill saved (with GST)' : 'Bill saved (without GST)', result.no);
+  if (!checkOnly) await audit(caller.name, gst ? 'Bill saved (with GST)' : 'Bill saved (without GST)', result.no);
   return result;
-});
+}
 
 const balanceOf = (total: number, pays: Pay[]) => r2(total - pays.reduce((t, p) => t + p.amt, 0));
 
@@ -190,12 +223,23 @@ export interface ReceiptPay extends Pay {
  */
 export const collectPayment = onCall(opts, async (req): Promise<{ balance: number; receipt: string; created: boolean }> => {
   const caller = await requireAccess(req, 'invoices', 2);
-  const ref = invoiceRef(req.data?.invoiceId);
+  return saveReceipt(caller, (req.data ?? {}) as ReceiptInput);
+});
+
+export interface ReceiptInput {
+  invoiceId?: unknown;
+  requestId?: unknown;
+  amt?: unknown;
+  mode?: unknown;
+}
+
+export async function saveReceipt(caller: Who, d: ReceiptInput, machine: MachinePaid | null = null, checkOnly = false): Promise<{ balance: number; receipt: string; created: boolean }> {
+  const ref = invoiceRef(d.invoiceId);
   // Older app versions send no request ID: they still work, without the double-tap guard.
-  const rid = req.data?.requestId == null ? db.collection(COL.invoices).doc().id : requestId(req.data.requestId);
-  const amt = money(req.data?.amt, 'amount');
+  const rid = d.requestId == null ? db.collection(COL.invoices).doc().id : requestId(d.requestId);
+  const amt = money(d.amt, 'amount');
   if (!(amt > 0)) throw new HttpsError('invalid-argument', 'Enter an amount above zero.');
-  const payMode = mode(req.data?.mode);
+  const payMode = mode(d.mode);
   const date = istParts(new Date()).date;
   const series = billSeries(RECEIPT_PREFIX, date);
   const counterRef = db.collection(COL.counters).doc(series.key);
@@ -208,16 +252,18 @@ export const collectPayment = onCall(opts, async (req): Promise<{ balance: numbe
     if (inv.cancelled) throw new HttpsError('failed-precondition', 'This bill is cancelled.');
     const left = balanceOf(Number(inv.total), pays);
     if (amt > left) throw new HttpsError('invalid-argument', `Only ${left} is due on this bill.`);
+    if (checkOnly) return { bill: '', receipt: '', balance: left, created: false };
     const n = Number((await tx.get(counterRef)).get('n') ?? 0) + 1;
     const receipt = series.format(n);
-    const pay: ReceiptPay = { date, amt, mode: payMode, no: receipt, rid, by: caller.name, before: left };
+    const [paid] = machine ? withMachine([{ date, amt, mode: payMode }], machine) : [{ date, amt, mode: payMode }];
+    const pay: ReceiptPay = { ...paid!, no: receipt, rid, by: caller.name, before: left };
     tx.set(counterRef, { n, prefix: RECEIPT_PREFIX, updatedAt: Timestamp.now() });
     tx.update(ref, { pays: [...pays, pay], payDates: FieldValue.arrayUnion(date) });
     return { bill: String(inv.no), receipt, balance: r2(left - amt), created: true };
   });
   if (r.created) await audit(caller.name, 'Payment collected', `${r.receipt} for ${r.bill}: ${amt}`);
   return { balance: r.balance, receipt: r.receipt, created: r.created };
-});
+}
 
 /** Cancel with a reason. The bill stays, leaves the sales figures, and its stock returns. */
 export const cancelInvoice = onCall(opts, async (req): Promise<{ ok: true }> => {

@@ -5,14 +5,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Button, Card, Chips, Empty, Pill, PageHeader, SearchBox, STATUS_TONE, TextButton } from '../../components/ui/primitives';
 import { Field, Input, Modal, Pager, Select, usePages, useToast } from '../../components/ui/forms';
+import { MachineModal } from '../../components/CardMachine';
+import { UpiQrModal, type QrJob } from '../../components/UpiQr';
 import { CustomerFormModal } from '../customers/CustomerForm';
 import { InvoiceModal } from '../invoices/InvoiceModal';
-import { addToCart, autoSendBill, changeCartQty, checkCart, clearCart, createInvoice, newCart, updateCart, useDb } from '../../data/store';
+import { addToCart, autoSendBill, billMachineJob, billPayments, changeCartQty, checkCart, clearCart, createInvoice, newCart, updateCart, useDb, usesMachine, usesUpiQr, type MachineJob } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
 import { useMedia } from '../../hooks/useMedia';
 import { calc, discountOf, isLensProduct, splitPays, stockAt } from '../../lib/billing';
 import { latestExam, stockStatus } from '../../lib/domain';
 import { inr, pw, today } from '../../lib/format';
+import { newRequestId } from '../../lib/requestId';
 import type { Cart, Product } from '../../types';
 
 /** Item tiles on a page: fills whole rows of 2, 3 or 4 tiles. */
@@ -30,6 +33,12 @@ export function BillingPage() {
   const [billOpen, setBillOpen] = useState(false);
   const wide = useMedia('(min-width: 1280px)');
   const [invoiceId, setInvoiceId] = useState<string | null>(null);
+
+  // A card or UPI part being taken on the card machine, with the GST choice it was made for.
+  const [machine, setMachine] = useState<{ job: MachineJob; gst: boolean; upiPaid?: number } | null>(null);
+
+  // A UPI part being taken with the QR code. `onMachine`: the card machine could take it instead.
+  const [qr, setQr] = useState<{ job: QrJob; gst: boolean; mode: string; onMachine: boolean } | null>(null);
 
   const cart = s.cart ?? newCart();
   const editable = can('billing', 2);
@@ -59,6 +68,16 @@ export function BillingPage() {
   const addItem = (id: string) => {
     const err = addToCart(id);
     if (err) toast.show(err);
+  };
+
+  const billSaved = (id: string) => {
+    setQr(null);
+    setMachine(null);
+    setBillOpen(false);
+    toast.show('Bill saved');
+    setInvoiceId(id);
+    // The bill goes to the customer's WhatsApp by itself; the screen does not wait for it.
+    void autoSendBill(id, can('invoices', 2)).then((msg) => msg && toast.show(msg));
   };
 
   const finish = () => {
@@ -296,14 +315,69 @@ export function BillingPage() {
         products={s.products}
         customerName={customer}
         onChoose={async (gst) => {
+          const pays = billPayments(gst);
+          if ('error' in pays) {
+            setGstOpen(false);
+            return toast.show(pays.error);
+          }
+          const upi = pays.find((p) => p.amt > 0 && usesUpiQr(p.mode));
+          if (upi) {
+            setGstOpen(false);
+            // The machine takes one part of a bill, so it is offered only when no other part needs it.
+            const onMachine = usesMachine(upi.mode) && !billMachineJob(gst, upi.mode);
+            return setQr({ job: { id: newRequestId(), amt: upi.amt }, gst, mode: upi.mode, onMachine });
+          }
+          const job = billMachineJob(gst);
+          if (job) {
+            setGstOpen(false);
+            if ('error' in job) return toast.show(job.error);
+            return setMachine({ job, gst });
+          }
           const r = await createInvoice(gst);
           setGstOpen(false);
           if ('error' in r) return toast.show(r.error);
-          setBillOpen(false);
-          toast.show('Bill saved');
-          setInvoiceId(r.id);
-          // The bill goes to the customer's WhatsApp by itself; the screen does not wait for it.
-          void autoSendBill(r.id, can('invoices', 2)).then((msg) => msg && toast.show(msg));
+          billSaved(r.id);
+        }}
+      />
+      <UpiQrModal
+        job={qr?.job ?? null}
+        onClose={() => setQr(null)}
+        onReceived={async (id) => {
+          // The other part of a split bill may still have to go to the card machine.
+          const job = billMachineJob(qr!.gst, qr!.mode);
+          if (job && 'error' in job) return job.error;
+          if (job) {
+            setQr(null);
+            setMachine({ job, gst: qr!.gst, upiPaid: qr!.job.amt });
+            return null;
+          }
+          const r = await createInvoice(qr!.gst, id);
+          if ('error' in r) return r.error;
+          billSaved(r.id);
+          return null;
+        }}
+        onMachine={
+          qr?.onMachine
+            ? () => {
+                const job = billMachineJob(qr.gst);
+                setQr(null);
+                if (job && 'error' in job) return toast.show(job.error);
+                if (job) setMachine({ job, gst: qr.gst });
+              }
+            : undefined
+        }
+      />
+      <MachineModal
+        job={machine?.job ?? null}
+        onClose={() => {
+          if (machine?.upiPaid) toast.show(`Bill not saved. ${inr(machine.upiPaid, 2)} was already paid by UPI: do not take it again.`);
+          setMachine(null);
+        }}
+        onSaved={(p) => billSaved(p.invoiceId)}
+        onManual={async (id) => {
+          const r = await createInvoice(machine!.gst, id);
+          if ('error' in r) return toast.show(r.error);
+          billSaved(r.id);
         }}
       />
 
@@ -375,7 +449,7 @@ function GstChoiceModal({ open, onClose, cart, lines, discount, products, custom
       footer={<Button disabled={saving !== null} onClick={onClose}>Go back</Button>}
     >
       <p className="mb-4">
-        {customerName}, {count} items. This is the last step. The bill is saved when you choose.
+        {customerName}, {count} items. {[cart.mode, cart.mode2].some((m) => m && (usesUpiQr(m) || usesMachine(m))) ? 'Choose, then take the payment.' : 'This is the last step. The bill is saved when you choose.'}
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <button

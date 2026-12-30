@@ -6,16 +6,19 @@ import { createPortal } from 'react-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { MachineModal } from '../../components/CardMachine';
+import { UpiQrModal, type QrJob } from '../../components/UpiQr';
 import { InvoiceA4, InvoiceReceipt } from '../../components/InvoiceDocument';
 import { AsyncButton, Button, Chips, TextButton } from '../../components/ui/primitives';
 import { Field, FieldGrid, FormModal, Input, Modal, Select, Textarea, useToast } from '../../components/ui/forms';
-import { cancelInvoice, collectPayment, downloadInvoicePdf, queueInvoiceMessage, useDb } from '../../data/store';
+import { cancelInvoice, collectPayment, downloadInvoicePdf, queueInvoiceMessage, useDb, usesMachine, usesUpiQr, type MachineJob } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
 import { usePhone } from '../../hooks/useMedia';
 import { balance, receiptsOf } from '../../lib/billing';
 import { fmtDate, inr } from '../../lib/format';
 import { invoiceView } from '../../lib/invoiceView';
 import { newRequestId } from '../../lib/requestId';
+import type { Pay } from '../../types';
 import { ReceiptModal, type ReceiptRef } from './ReceiptModal';
 
 type Layout = 'A4' | 'Thermal';
@@ -120,7 +123,7 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
         invoiceId={inv.id}
       />
       <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />
-      <CancelModal open={cancelling} invoiceNo={inv.no} onClose={() => setCancelling(false)} invoiceId={inv.id} onDone={onClose} />
+      <CancelModal open={cancelling} invoiceNo={inv.no} onClose={() => setCancelling(false)} invoiceId={inv.id} onDone={onClose} onMachine={inv.pays.filter((p) => p.via)} />
     </>
   );
 }
@@ -147,6 +150,16 @@ function CollectModal({ open, balanceDue, invoiceNo, invoiceId, onClose, onSaved
   const schema = collectSchema(balanceDue);
   type V = z.infer<typeof schema>;
   const [serverError, setServerError] = useState<string | null>(null);
+  const [job, setJob] = useState<MachineJob | null>(null);
+  const [qr, setQr] = useState<{ job: QrJob; mode: string } | null>(null);
+  const toMachine = (amt: number, mode: string) => setJob({ id: newRequestId(), kind: 'receipt', amt, mode, input: { invoiceId, amt, mode } });
+  const save = async (amt: number, mode: string, id: string) => {
+    const r = await collectPayment(invoiceId, amt, mode, id);
+    if ('error' in r) return setServerError(r.error);
+    setJob(null);
+    onClose();
+    onSaved(r.receipt);
+  };
   const { register, handleSubmit, reset, formState: { errors } } = useForm<V>({
     resolver: zodResolver(schema),
     defaultValues: { amt: String(balanceDue), mode: s.masters.modes[0] ?? 'Cash' },
@@ -159,6 +172,7 @@ function CollectModal({ open, balanceDue, invoiceNo, invoiceId, onClose, onSaved
     }
   }, [open]);
   return (
+    <>
     <FormModal
       open={open}
       onClose={onClose}
@@ -167,10 +181,11 @@ function CollectModal({ open, balanceDue, invoiceNo, invoiceId, onClose, onSaved
       error={serverError ?? errors.amt?.message ?? null}
       onSubmit={() =>
         handleSubmit(async (v) => {
-          const r = await collectPayment(invoiceId, Number(v.amt), v.mode, reqId.current);
-          if ('error' in r) return setServerError(r.error);
-          onClose();
-          onSaved(r.receipt);
+          setServerError(null);
+          const amt = Number(v.amt);
+          if (usesUpiQr(v.mode)) return setQr({ job: { id: newRequestId(), amt, note: invoiceNo }, mode: v.mode });
+          if (usesMachine(v.mode)) return toMachine(amt, v.mode);
+          return save(amt, v.mode, reqId.current);
         }, () => setServerError(null))()
       }
     >
@@ -188,12 +203,45 @@ function CollectModal({ open, balanceDue, invoiceNo, invoiceId, onClose, onSaved
         </Field>
       </FieldGrid>
     </FormModal>
+    <UpiQrModal
+      job={qr?.job ?? null}
+      onClose={() => setQr(null)}
+      onReceived={async (id) => {
+        const r = await collectPayment(invoiceId, qr!.job.amt, qr!.mode, id);
+        if ('error' in r) return r.error;
+        setQr(null);
+        onClose();
+        onSaved(r.receipt);
+        return null;
+      }}
+      onMachine={
+        qr && usesMachine(qr.mode)
+          ? () => {
+              toMachine(qr.job.amt, qr.mode);
+              setQr(null);
+            }
+          : undefined
+      }
+    />
+    <MachineModal
+      job={job}
+      onClose={() => setJob(null)}
+      onSaved={(p) => {
+        setJob(null);
+        onClose();
+        onSaved(p.no);
+      }}
+      onManual={(id) => save(job!.amt, job!.mode, id)}
+    />
+    </>
   );
 }
 
 const cancelSchema = z.object({ why: z.string().trim().min(3, 'Enter a reason, at least 3 characters.') });
 
-function CancelModal({ open, invoiceNo, invoiceId, onClose, onDone }: {
+function CancelModal({ open, invoiceNo, invoiceId, onClose, onDone, onMachine }: {
+  /** Payments taken on a card machine: cancelling the bill does not give that money back. */
+  onMachine: Pay[];
   open: boolean;
   invoiceNo: string;
   invoiceId: string;
@@ -226,6 +274,11 @@ function CancelModal({ open, invoiceNo, invoiceId, onClose, onDone }: {
       }
     >
       <p className="mb-3">The bill number is kept, the items return to stock, and the bill leaves the sales reports.</p>
+      {onMachine.length > 0 && (
+        <p className="mb-3 font-semibold text-bad">
+          {onMachine.map((p) => `${inr(p.amt)} was paid on the ${p.via} machine`).join(', ')}. Cancelling does not return it: refund it on the machine.
+        </p>
+      )}
       <Field label="Reason" error={errors.why?.message}>
         <Textarea {...register('why')} />
       </Field>

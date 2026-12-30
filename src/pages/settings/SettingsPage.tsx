@@ -29,13 +29,15 @@ import {
   setRolePerm,
   useDb,
 } from '../../data/store';
+import { CardMachineTab } from './CardMachineTab';
+import { UpiQrTab } from './UpiQrTab';
 import { useAccess } from '../../hooks/useAccess';
 import { LEVEL_LABELS, MODULES } from '../../lib/permissions';
 import { ROLE_IDS } from '../../data/seed';
 import { fmtDate, time12 } from '../../lib/format';
 import type { DbState, Device, Level, ModuleKey } from '../../types';
 
-const TABS = ['Company', 'GST and billing', 'WhatsApp', 'Masters', 'Users', 'Roles', 'Devices', 'Audit log'] as const;
+const TABS = ['Company', 'GST and billing', 'UPI QR', 'Card machine', 'WhatsApp', 'Masters', 'Users', 'Roles', 'Devices', 'Audit log'] as const;
 type TabName = (typeof TABS)[number];
 
 /** Only the software owner sees these. The shop's Admin asks them for new users and device approval. */
@@ -45,7 +47,7 @@ export function SettingsPage() {
   const { can, superAdmin } = useAccess();
   const [tab, setTab] = useState<TabName>('Company');
   const admin = can('setup', 2);
-  const visible = TABS.filter((t) => (SUPER_TABS.includes(t) ? superAdmin : t === 'Audit log' ? admin : true));
+  const visible = TABS.filter((t) => (SUPER_TABS.includes(t) ? superAdmin : t === 'Audit log' ? admin : t === 'Card machine' ? isLive : true));
   const current: TabName = visible.includes(tab) ? tab : 'Company';
 
   return (
@@ -60,6 +62,8 @@ export function SettingsPage() {
       <Tabs value={current} options={visible} onChange={setTab} label="Settings sections" />
       {current === 'Company' && <CompanyTab />}
       {current === 'GST and billing' && <BillingTab />}
+      {current === 'UPI QR' && <UpiQrTab />}
+      {current === 'Card machine' && <CardMachineTab />}
       {current === 'WhatsApp' && <WhatsAppTab />}
       {current === 'Masters' && <MastersTab />}
       {current === 'Users' && <UsersTab />}
