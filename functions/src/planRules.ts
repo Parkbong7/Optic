@@ -25,7 +25,10 @@ export interface ShopPlan {
 }
 
 /** Message kinds as in messages.ts. */
-type Kind = 'reminder' | 'pickup' | 'bill' | 'reply' | 'chat';
+type Kind = 'reminder' | 'pickup' | 'bill' | 'balance' | 'reply' | 'chat';
+
+/** The counter a message goes on. A balance reminder is about a bill, so it counts (and is charged) as a bill message. */
+export const usageKey = (kind: Kind): keyof UsageCounts => (kind === 'balance' ? 'bill' : kind);
 
 /** Counters kept per India day (usage/YYYY-MM-DD) and per month (usage/YYYY-MM). */
 export interface UsageCounts {
@@ -43,8 +46,15 @@ export function usageOf(d: Record<string, unknown> | undefined): UsageCounts {
   return { bill: n('bill'), pickup: n('pickup'), reminder: n('reminder'), chat: n('chat'), reply: n('reply') };
 }
 
-/** Bills and glasses-ready messages share the daily limit. */
+/** Bills, balance reminders (counted as bills) and glasses-ready messages share the daily limit. */
 export const dailyUsed = (u: UsageCounts): number => u.bill + u.pickup;
+
+/**
+ * How many automatic balance reminders may go out now. They stop at half the daily limit, so a long
+ * list of old balances cannot use up the messages new bills need.
+ */
+export const autoBalanceRoom = (p: ShopPlan | null, day: UsageCounts): number =>
+  !p || p.msgsPerDay === null ? Infinity : Math.max(0, Math.floor(p.msgsPerDay / 2) - dailyUsed(day));
 
 export const paused = (p: ShopPlan | null): boolean => !!p && (p.status === 'suspended' || p.status === 'cancelled');
 
@@ -74,7 +84,7 @@ export function blockReason(p: ShopPlan | null, kind: Kind, day: UsageCounts, mo
   if (kind === 'chat') {
     return featureOn(p, 'chats') ? null : `Chats are not in the ${p.name} plan. Contact Optimize to upgrade.`;
   }
-  if (kind === 'bill' || kind === 'pickup') {
+  if (kind === 'bill' || kind === 'pickup' || kind === 'balance') {
     if (p.msgsPerDay !== null && dailyUsed(day) >= p.msgsPerDay) {
       return `Today's ${p.msgsPerDay} WhatsApp messages are used up. More can be sent tomorrow, or contact Optimize for a top-up.`;
     }

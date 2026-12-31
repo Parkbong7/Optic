@@ -202,7 +202,7 @@ export async function saveInvoice(caller: Who, d: Partial<CreateInvoiceInput>, m
   return result;
 }
 
-const balanceOf = (total: number, pays: Pay[]) => r2(total - pays.reduce((t, p) => t + p.amt, 0));
+export const balanceOf = (total: number, pays: Pay[]) => r2(total - pays.reduce((t, p) => t + p.amt, 0));
 
 /** Receipt numbers for balance payments: their own series, like RCP/2026-27/0001. */
 export const RECEIPT_PREFIX = 'RCP';

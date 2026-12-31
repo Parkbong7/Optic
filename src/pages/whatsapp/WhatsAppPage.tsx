@@ -5,15 +5,16 @@ import { useMemo, useState } from 'react';
 import { AsyncButton, Button, Card, Pill, PageHeader, Status, Tabs, TextButton } from '../../components/ui/primitives';
 import { Table, useToast } from '../../components/ui/forms';
 import { CustomerLink } from '../../components/CustomerLink';
-import { isLive, optOut, runRemindersNow, sendReminderNow, setWaOn, useDb } from '../../data/store';
+import { isLive, optOut, runRemindersNow, sendBalanceReminder, sendReminderNow, setWaOn, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
-import { addDays, fmtDate, time12, today } from '../../lib/format';
-import { dueList, latestExam, nextDue, renderTemplate } from '../../lib/domain';
+import { balance } from '../../lib/billing';
+import { addDays, fmtDate, inr, time12, today } from '../../lib/format';
+import { dueList, findCustomer, lastBalanceReminder, latestExam, nextDue, owedBills, remindedToday, renderTemplate } from '../../lib/domain';
 import { Chats } from './Chats';
 import { featureOn } from '../../lib/plan';
 import { PlanLocked } from '../../components/PlanNotice';
 
-const TABS = ['Due now', 'Upcoming', 'Chats', 'Message log', 'Opted out'] as const;
+const TABS = ['Due now', 'Upcoming', 'Balance due', 'Chats', 'Message log', 'Opted out'] as const;
 type TabName = (typeof TABS)[number];
 
 export function WhatsAppPage() {
@@ -42,6 +43,8 @@ export function WhatsAppPage() {
   const log = [...s.msgs].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   const example = due[0] ?? upcoming[0] ?? s.customers[0];
   const canEdit = can('whatsapp', 2);
+  const canRemindBalance = can('invoices', 2);
+  const tabs = can('invoices') ? TABS : TABS.filter((t) => t !== 'Balance due');
 
   return (
     <>
@@ -90,7 +93,7 @@ export function WhatsAppPage() {
         </section>
       </div>
 
-      <Tabs value={tab} options={TABS} onChange={setTab} label="WhatsApp sections" />
+      <Tabs value={tab} options={tabs} onChange={setTab} label="WhatsApp sections" />
       <Card>
         {!remindersOn && (tab === 'Due now' || tab === 'Upcoming') && <PlanLocked s={s} feature="reminders" />}
         {!chatsOn && tab === 'Chats' && <PlanLocked s={s} feature="chats" />}
@@ -115,6 +118,39 @@ export function WhatsAppPage() {
             heads={['Customer', 'Last checkup', 'Reminder goes on']}
             rows={upcoming.map((c) => [<CustomerLink id={c.id} />, fmtDate(latestExam(s, c.id)?.date ?? ''), fmtDate(nextDue(s, c.id))])}
             empty="No reminders in the next 45 days."
+          />
+        )}
+        {tab === 'Balance due' && (
+          <p className="mb-3 text-sm text-mute">
+            {s.wa.autoBalance
+              ? `Reminders go out by themselves at ${time12(s.wa.time)}, 3 days after the bill and then every 3 days until it is paid.`
+              : 'Automatic reminders are off. Turn them on in Settings, WhatsApp, after Meta approves the balance reminder template.'}
+          </p>
+        )}
+        {tab === 'Balance due' && (
+          <Table
+            heads={[{ label: 'Customer', phone: 'title' }, { label: 'Bill', phone: 'sub' }, { label: 'Bill date', phone: 'sub' }, { label: 'Balance', right: true, phone: 'end' }, 'Last reminder', '']}
+            rows={owedBills(s).map((i) => {
+              const last = lastBalanceReminder(s, i);
+              const sent = remindedToday(s, i);
+              return [
+                <CustomerLink id={i.cust} />,
+                <span className="num">{i.no}</span>,
+                fmtDate(i.date),
+                <span className="num">{inr(balance(i))}</span>,
+                last ? `${fmtDate(last.date)}${last.status === 'Failed' ? ' (failed)' : ''}` : '-',
+                !canRemindBalance ? (
+                  ''
+                ) : !findCustomer(s, i.cust)?.optIn ? (
+                  <span className="text-[13px] text-mute">No WhatsApp consent</span>
+                ) : (
+                  <AsyncButton small busyText="Sending…" disabled={sent} onClick={() => sendBalanceReminder(i.id).then((msg) => toast.show(msg))}>
+                    {sent ? 'Reminded today' : 'Send reminder'}
+                  </AsyncButton>
+                ),
+              ];
+            })}
+            empty="No bill has a balance."
           />
         )}
         {chatsOn && tab === 'Chats' && <Chats s={s} selected={chatWith} onSelect={(c) => setChatWith(c || null)} canReply={canEdit} />}

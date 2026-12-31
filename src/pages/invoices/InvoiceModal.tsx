@@ -11,10 +11,11 @@ import { UpiQrModal, type QrJob } from '../../components/UpiQr';
 import { InvoiceA4, InvoiceReceipt } from '../../components/InvoiceDocument';
 import { AsyncButton, Button, Chips, TextButton } from '../../components/ui/primitives';
 import { Field, FieldGrid, FormModal, Input, Modal, Select, Textarea, useToast } from '../../components/ui/forms';
-import { cancelInvoice, collectPayment, downloadInvoicePdf, queueInvoiceMessage, useDb, usesMachine, usesUpiQr, type MachineJob } from '../../data/store';
+import { cancelInvoice, collectPayment, downloadInvoicePdf, queueInvoiceMessage, sendBalanceReminder, useDb, usesMachine, usesUpiQr, type MachineJob } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
 import { usePhone } from '../../hooks/useMedia';
 import { balance, receiptsOf } from '../../lib/billing';
+import { remindedToday } from '../../lib/domain';
 import { fmtDate, inr } from '../../lib/format';
 import { invoiceView } from '../../lib/invoiceView';
 import { newRequestId } from '../../lib/requestId';
@@ -75,6 +76,11 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
             )}
             {b > 0 && can('invoices', 2) && (
               <Button onClick={() => setCollecting(true)}>Collect balance</Button>
+            )}
+            {b > 0 && cust?.optIn && can('invoices', 2) && (
+              <AsyncButton icon="wa" busyText="Sending…" disabled={remindedToday(s, inv)} onClick={() => sendBalanceReminder(inv.id).then((msg) => toast.show(msg))}>
+                {remindedToday(s, inv) ? 'Reminded today' : 'Send balance reminder'}
+              </AsyncButton>
             )}
             {!inv.cancelled && cust?.optIn && can('invoices', 2) && (
               <AsyncButton icon="wa" busyText="Sending…" onClick={() => queueInvoiceMessage(inv.id).then((msg) => toast.show(msg))}>

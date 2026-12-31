@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_USAGE, blockReason, featureOn, planOf, staffBlock, usageOf, type ShopPlan } from './planRules.js';
+import { NO_USAGE, autoBalanceRoom, blockReason, featureOn, planOf, staffBlock, usageKey, usageOf, type ShopPlan } from './planRules.js';
 
 const basic: ShopPlan = {
   plan: 'basic',
@@ -22,6 +22,20 @@ describe('blockReason', () => {
   it('stops bills and glasses-ready messages at the daily limit, counting both together', () => {
     expect(blockReason(basic, 'bill', used({ bill: 60, pickup: 39 }), NO_USAGE)).toBeNull();
     expect(blockReason(basic, 'pickup', used({ bill: 60, pickup: 40 }), NO_USAGE)).toMatch(/100 WhatsApp messages are used up/);
+  });
+
+  it('counts balance reminders as bill messages, in every plan', () => {
+    expect(usageKey('balance')).toBe('bill');
+    expect(usageKey('reminder')).toBe('reminder');
+    expect(blockReason(basic, 'balance', used({ bill: 99 }), NO_USAGE)).toBeNull();
+    expect(blockReason(basic, 'balance', used({ bill: 60, pickup: 40 }), NO_USAGE)).toMatch(/100 WhatsApp messages are used up/);
+  });
+
+  it('automatic balance reminders leave half the daily limit for bills', () => {
+    expect(autoBalanceRoom(basic, NO_USAGE)).toBe(50);
+    expect(autoBalanceRoom(basic, used({ bill: 30, pickup: 5 }))).toBe(15);
+    expect(autoBalanceRoom(basic, used({ bill: 80 }))).toBe(0);
+    expect(autoBalanceRoom(null, used({ bill: 900 }))).toBe(Infinity);
   });
 
   it('does not count reminders, chats or replies against the daily limit', () => {
@@ -54,7 +68,7 @@ describe('blockReason', () => {
 });
 
 describe('WhatsApp switch', () => {
-  const kinds = ['bill', 'pickup', 'reminder', 'chat'] as const;
+  const kinds = ['bill', 'balance', 'pickup', 'reminder', 'chat'] as const;
   it('stops every message when Optimize switches WhatsApp off', () => {
     for (const kind of kinds) expect(blockReason({ ...standard, whatsapp: false }, kind, NO_USAGE, NO_USAGE)).toMatch(/switched off/);
   });

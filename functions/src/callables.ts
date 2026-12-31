@@ -5,6 +5,7 @@ import { Timestamp } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { requireAccess } from './access.js';
+import { BalanceBlocked, remindBalance } from './balance.js';
 import { COL, REGION, WHATSAPP_TOKEN, company, db, waSettings } from './config.js';
 import { PlanBlocked, audit, createAndSend, deliver, messagesCol, type MessageDoc } from './messages.js';
 import { assertCanSend, countUsageNow, shopPlan } from './plan.js';
@@ -52,6 +53,7 @@ export const retryMessage = onCall(opts, async (req) => {
   if (!m) throw new HttpsError('not-found', 'Message not found.');
   if (m.status !== 'Failed') throw new HttpsError('failed-precondition', 'Only a failed message can be tried again.');
   if (m.kind === 'chat') throw new HttpsError('failed-precondition', 'Type the reply again in the chat.');
+  if (m.kind === 'balance') throw new HttpsError('failed-precondition', 'Send the balance reminder again from the bill.');
   const c = (await db.collection(COL.customers).doc(m.cust).get()).data();
   if (!c?.optIn) throw new HttpsError('failed-precondition', 'This customer has opted out.');
   const stop = stopReason(await shopPlan());
@@ -125,6 +127,21 @@ export const sendBill = onCall(opts, async (req) => {
     throw e instanceof PlanBlocked ? new HttpsError('resource-exhausted', e.message) : e;
   });
   await audit(who, result === 'sent' ? 'Bill sent on WhatsApp' : 'Bill WhatsApp send failed', no);
+  return { result };
+});
+
+/**
+ * "Send balance reminder" on a bill and in WhatsApp, Balance due. The balance is worked out here from
+ * the saved bill. One reminder per bill per day (the document ID); one that failed today can be sent again.
+ */
+export const sendBalanceReminder = onCall(opts, async (req) => {
+  const { uid, name: who } = await requireAccess(req, 'invoices', 2);
+  const invoiceId = str(req.data?.invoiceId, 'bill');
+  const { result, no } = await remindBalance(invoiceId, await waSettings(), await company(), uid).catch((e) => {
+    if (e instanceof BalanceBlocked) throw new HttpsError('failed-precondition', e.message);
+    throw e instanceof PlanBlocked ? new HttpsError('resource-exhausted', e.message) : e;
+  });
+  if (result !== 'exists') await audit(who, result === 'sent' ? 'Balance reminder sent' : 'Balance reminder failed', no);
   return { result };
 });
 

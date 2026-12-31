@@ -436,6 +436,10 @@ export async function sendBill(invoiceId: string, pdf: Uint8Array): Promise<stri
   return (await call<unknown, { result: string }>('sendBill')({ invoiceId, pdf: btoa(bin) })).data.result;
 }
 
+/** Reminds the customer of the balance on a bill. 'exists' = already reminded today. */
+export const sendBalanceReminder = async (invoiceId: string) =>
+  (await call<unknown, { result: 'sent' | 'failed' | 'exists' }>('sendBalanceReminder')({ invoiceId })).data.result;
+
 export const rebuildTotals = (from: string, to: string) => call('rebuildTotals')({ from, to });
 
 // ---------- live copies of the data ----------
@@ -457,7 +461,7 @@ function whenReady(): Promise<void> {
 const perms = (p: Record<string, number> | undefined) =>
   Object.fromEntries(MODULE_KEYS.map((k) => [k, (p?.[k] ?? 0) as Level])) as Role['perms'];
 
-const WA_KEYS = ['on', 'months', 'time', 'phoneId', 'template', 'pickupTemplate', 'billTemplate', 'lang', 'text', 'ready', 'autoBill'] as const;
+const WA_KEYS = ['on', 'months', 'time', 'phoneId', 'template', 'pickupTemplate', 'billTemplate', 'balanceTemplate', 'lang', 'text', 'ready', 'autoBill', 'autoBalance'] as const;
 
 export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'masters'>): void {
   hooks = h;

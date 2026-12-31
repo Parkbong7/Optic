@@ -5,6 +5,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { runBalanceReminders, type BalanceSummary } from './balance.js';
 import { COL, REGION, TIME_ZONE, WHATSAPP_TOKEN, company, db, waSettings, type WaSettings } from './config.js';
 import { PlanBlocked, createAndSend, deliver, markSkipped, messagesCol, type MessageDoc } from './messages.js';
 import { shopPlan } from './plan.js';
@@ -91,6 +92,12 @@ async function retryFailed(wa: WaSettings, today: string): Promise<number> {
     // Typed replies are never re-sent by themselves: staff type them again if needed.
     if (m.kind === 'chat') continue;
     if (m.status === 'Queued' && Date.now() - m.createdAt.toMillis() < 10 * 60 * 1000) continue;
+    // Nor are balance reminders: by now the customer may have paid. Staff send a new one from the bill.
+    if (m.kind === 'balance') {
+      if (m.status === 'Queued') await markSkipped(doc.ref, 'Not sent in time. Send it again from the bill.');
+      else await doc.ref.update({ nextRetry: null });
+      continue;
+    }
     const cust = (await db.collection(COL.customers).doc(m.cust).get()).data() as (ReminderCustomer & { name?: string }) | undefined;
     if (!cust?.optIn) {
       await markSkipped(doc.ref, 'Customer opted out');
@@ -159,13 +166,21 @@ export const dailyReminders = onSchedule(
     const { date, time } = istParts(new Date());
     const claimed = await db.runTransaction(async (tx) => {
       const wa = (await tx.get(ref)).data() as Partial<WaSettings> | undefined;
-      if (!wa?.on || !shouldRunToday(time, wa.time ?? '10:00', date, wa.lastRunDate ?? null)) return false;
+      if ((!wa?.on && !wa?.autoBalance) || !shouldRunToday(time, wa.time ?? '10:00', date, wa.lastRunDate ?? null)) return false;
       tx.update(ref, { lastRunDate: date, lastRunAt: Timestamp.now() });
       return true;
     });
     if (!claimed) return;
+    // First, and on its own: a problem here must not stop the checkup reminders.
+    let balances: BalanceSummary | null = null;
+    try {
+      balances = await runBalanceReminders();
+      logger.info('Balance reminders done', balances);
+    } catch (e) {
+      logger.error('Balance reminders failed', { error: String(e) });
+    }
     const summary = await runReminders('system');
-    await ref.update({ lastRunSummary: summary });
+    await ref.update({ lastRunSummary: { ...summary, balances } });
     logger.info('Daily reminders done', summary);
   },
 );

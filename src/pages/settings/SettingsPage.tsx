@@ -272,10 +272,12 @@ const waSchema = z.object({
   template: z.string().min(1, 'Enter the approved template name.'),
   pickupTemplate: z.string().min(1, 'Enter the approved template name.'),
   billTemplate: z.string().min(1, 'Enter the approved template name.'),
+  balanceTemplate: z.string().min(1, 'Enter the approved template name.'),
   lang: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, 'Use the code shown in Meta, such as en or en_US.'),
   text: z.string().min(1, 'Enter the message text.'),
   ready: z.boolean(),
   autoBill: z.boolean(),
+  autoBalance: z.boolean(),
 });
 type WaValues = z.infer<typeof waSchema>;
 
@@ -286,7 +288,7 @@ function WhatsAppTab() {
   const edit = can('setup', 2);
   const { register, handleSubmit, formState: { errors } } = useForm<WaValues>({
     resolver: zodResolver(waSchema),
-    defaultValues: { months: String(s.wa.months), time: s.wa.time, phoneId: s.wa.phoneId, template: s.wa.template, pickupTemplate: s.wa.pickupTemplate, billTemplate: s.wa.billTemplate, lang: s.wa.lang, text: s.wa.text, ready: s.wa.ready, autoBill: s.wa.autoBill !== false },
+    defaultValues: { months: String(s.wa.months), time: s.wa.time, phoneId: s.wa.phoneId, template: s.wa.template, pickupTemplate: s.wa.pickupTemplate, billTemplate: s.wa.billTemplate, balanceTemplate: s.wa.balanceTemplate, lang: s.wa.lang, text: s.wa.text, ready: s.wa.ready, autoBill: s.wa.autoBill !== false, autoBalance: s.wa.autoBalance === true },
   });
   return (
     <Card>
@@ -305,12 +307,14 @@ function WhatsAppTab() {
           <Field label="Template language code" hint="As shown in Meta, such as en or en_US." error={errors.lang?.message}><Input disabled={!edit} {...register('lang')} /></Field>
           <Field label="Glasses ready template name" error={errors.pickupTemplate?.message}><Input disabled={!edit} {...register('pickupTemplate')} /></Field>
           <Field label="Bill copy template name" error={errors.billTemplate?.message}><Input disabled={!edit} {...register('billTemplate')} /></Field>
+          <Field label="Balance reminder template name" error={errors.balanceTemplate?.message}><Input disabled={!edit} {...register('balanceTemplate')} /></Field>
           <Field label="Reminder message text" error={errors.text?.message} className="sm:col-span-2"><Textarea className="min-h-[120px]" disabled={!edit} {...register('text')} /></Field>
           <p className="text-sm text-mute sm:col-span-2">
             {'{{1}}'} customer name, {'{{2}}'} shop name, {'{{3}}'} last checkup date, {'{{4}}'} shop phone. Meta must approve any change to the text. The access token is kept on the server, never on this screen.
           </p>
           <div className="sm:col-span-2"><Check label="Also tell customers when glasses are ready" disabled={!edit} {...register('ready')} /></div>
           <div className="sm:col-span-2"><Check label="Send the bill on WhatsApp automatically when it is saved" disabled={!edit} {...register('autoBill')} /></div>
+          <div className="sm:col-span-2"><Check label="Remind customers of a balance every 3 days until the bill is paid" disabled={!edit} {...register('autoBalance')} /></div>
         </FieldGrid>
         <div className="mt-4"><SubmitButton disabled={!edit}>Save WhatsApp settings</SubmitButton></div>
       </form>

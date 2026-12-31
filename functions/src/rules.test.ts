@@ -1,3 +1,4 @@
+import { balanceReminderOn } from './rules.js';
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
@@ -127,4 +128,11 @@ describe('template parameters', () => {
     expect(billFileName('GST/0012')).toBe('Bill-GST-0012.pdf');
   });
   it('falls back when the name is empty', () => expect(firstName('')).toBe('Customer'));
+});
+
+describe('automatic balance reminders', () => {
+  it('starts 3 days after the bill, then 3 days after the newest reminder', () => {
+    expect(balanceReminderOn('2026-12-30', [])).toBe('2027-01-02');
+    expect(balanceReminderOn('2026-12-01', ['2026-12-10', '2026-12-07'])).toBe('2026-12-13');
+  });
 });

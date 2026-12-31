@@ -10,7 +10,8 @@
 // cart stays in this browser.
 
 import { useSyncExternalStore } from 'react';
-import { calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, splitPays, stockAt } from '../lib/billing';
+import { balanceMsgType, balanceText, remindedToday } from '../lib/domain';
+import { balance, calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, splitPays, stockAt } from '../lib/billing';
 import { logoDataUrl } from '../lib/image';
 import { addDays, digits, fmtDate, today } from '../lib/format';
 import { LIVE } from '../lib/firebase';
@@ -898,6 +899,29 @@ export async function queueInvoiceMessage(invoiceId: string): Promise<string> {
     { action: 'Bill queued for WhatsApp', record: state.invoices.find((x) => x.id === invoiceId)?.no ?? '' },
   );
   return 'Added to the WhatsApp queue (demo, nothing is sent).';
+}
+
+/** Reminds the customer of the balance on a bill, once a day per bill. Demo: only logged. Returns a message for the screen. */
+export async function sendBalanceReminder(invoiceId: string): Promise<string> {
+  if (liveModule) {
+    const m = await liveModule;
+    try {
+      const r = await m.sendBalanceReminder(invoiceId);
+      return r === 'sent' ? 'Balance reminder sent.' : r === 'failed' ? 'WhatsApp did not accept it. See the message log.' : 'A reminder for this bill already went out today.';
+    } catch (e) {
+      return m.errorText(e);
+    }
+  }
+  const inv = state.invoices.find((x) => x.id === invoiceId);
+  if (!inv || balance(inv) <= 0) return 'This bill has no balance.';
+  if (remindedToday(state, inv)) return 'A reminder for this bill already went out today.';
+  commit(
+    (d) => {
+      d.msgs.push({ id: nid(d, 'm'), cust: inv.cust, date: today(), type: balanceMsgType(inv), status: 'Sent', text: balanceText(d, inv), at: new Date().toISOString() });
+    },
+    { action: 'Balance reminder sent (demo)', record: inv.no },
+  );
+  return 'Balance reminder marked as sent (demo)';
 }
 
 /** Waits until a just-saved bill has arrived from the server (live) or is in the state (demo). */

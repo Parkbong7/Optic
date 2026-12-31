@@ -76,12 +76,16 @@ export interface WaSettings {
   template: string;
   pickupTemplate: string;
   billTemplate: string;
+  /** Approved Meta template for a balance still due on a bill. */
+  balanceTemplate: string;
   /** Template language code exactly as approved in Meta, e.g. en or en_US. */
   lang: string;
   text: string;
   ready: boolean;
   /** Send the bill on WhatsApp by itself when it is saved (customer agreed to WhatsApp). Missing = on. */
   autoBill?: boolean;
+  /** Remind customers of a balance every 3 days until the bill is paid. Missing = off. */
+  autoBalance?: boolean;
 }
 
 export interface CardMachine {

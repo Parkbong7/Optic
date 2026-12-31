@@ -1,7 +1,8 @@
 // Customer, checkup, reminder and stock rules. Reads the database state; never mutates it.
 
-import type { DbState, Exam, Product, Stage } from '../types';
-import { addMonths, fmtDate, today } from './format';
+import type { DbState, Exam, Invoice, Msg, Product, Stage } from '../types';
+import { balance } from './billing';
+import { addMonths, fmtDate, inr, today } from './format';
 
 export const STAGE_LEVEL: Record<Stage, number> = { Clear: 0, Mild: 1, Moderate: 2, Severe: 3 };
 
@@ -75,6 +76,27 @@ export const goods = (s: DbState): Product[] => s.products.filter((p) => !p.serv
 
 export const findCustomer = (s: DbState, id: string) => s.customers.find((c) => c.id === id);
 export const customerName = (s: DbState, id: string): string => findCustomer(s, id)?.name ?? 'Walk-in customer';
+
+/** The label of a bill's balance reminders in the message log. Same as the server (functions/src/callables.ts). */
+export const balanceMsgType = (i: Pick<Invoice, 'no'>): string => `Balance reminder ${i.no}`;
+
+/** The newest balance reminder for a bill. */
+export const lastBalanceReminder = (s: DbState, i: Invoice): Msg | undefined =>
+  s.msgs.filter((m) => m.cust === i.cust && m.type === balanceMsgType(i)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
+
+/** A bill is reminded at most once a day. One that failed can be sent again. */
+export function remindedToday(s: DbState, i: Invoice, now = today()): boolean {
+  const m = lastBalanceReminder(s, i);
+  return !!m && m.date === now && m.status !== 'Failed';
+}
+
+/** Bills with money still due, oldest first. */
+export const owedBills = (s: DbState): Invoice[] =>
+  s.invoices.filter((i) => i.cust && balance(i) > 0).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+/** Demo: the balance reminder as the customer would see it. Live messages carry the server's text. */
+export const balanceText = (s: DbState, i: Invoice): string =>
+  `Hello ${customerName(s, i.cust)}, a balance of ${inr(balance(i))} is due on your bill ${i.no} from ${s.company.name}. Please pay at the shop, or call ${s.company.phone} if you have any questions. If you have already paid, please ignore this message. Reply STOP to stop these messages.`;
 
 /** WhatsApp template preview, filling {{1}}..{{4}} (PDF p.7, reference settings). */
 export function renderTemplate(s: DbState, custId: string | undefined): string {

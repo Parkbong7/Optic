@@ -9,10 +9,10 @@ import { MetaError, sendTemplate, type TemplateHeader } from './meta.js';
 import { istParts, retryDate, type MsgStatus } from './rules.js';
 import { messageText } from './templates.js';
 import { countUsage, shopPlan, usageIn } from './plan.js';
-import { blockReason, stopReason } from './planRules.js';
+import { blockReason, stopReason, usageKey } from './planRules.js';
 
-/** reply: a message the customer wrote; chat: a typed answer from the shop. */
-export type MsgKind = 'reminder' | 'pickup' | 'bill' | 'reply' | 'chat';
+/** balance: money still due on a bill; reply: a message the customer wrote; chat: a typed answer from the shop. */
+export type MsgKind = 'reminder' | 'pickup' | 'bill' | 'balance' | 'reply' | 'chat';
 
 export interface MessageDoc {
   cust: string;
@@ -87,7 +87,7 @@ export async function createAndSend(id: string, m: NewMessage, wa: WaSettings): 
     const reason = blockReason(plan, m.kind, day, month);
     if (reason) return reason;
     tx.create(ref, doc);
-    if (m.kind !== 'reply') countUsage(tx, m.kind, doc.date);
+    if (m.kind !== 'reply') countUsage(tx, usageKey(m.kind), doc.date);
     return 'created' as const;
   });
   if (outcome === 'exists') return 'exists';

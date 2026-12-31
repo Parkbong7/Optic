@@ -208,3 +208,55 @@ describe('WhatsApp reply box', () => {
     expect((await reply({ customerId: 'w1', requestId, text: 'Yes, they are ready. Come any time after 11.' })).result).toBe('exists');
   });
 });
+
+describe('balance reminder', () => {
+  const remind = fn<{ result: string }>('sendBalanceReminder');
+  const cart = { gst: false, lines: [{ p: 'lens', qty: 1, price: 1000 }], disc: '', dt: '₹', pay: 'Advance', adv: '400', mode: 'Cash', lab: false, due: '' };
+
+  it('sends the balance now due, once a day, and only while money is due', async () => {
+    const { id, no } = await fn<{ id: string; no: string }>('createInvoice')({ requestId: rid(), cust: 'w1', ...cart });
+    // The emulator has no real Meta token, so Meta refuses it: the message is saved as failed.
+    expect(['sent', 'failed']).toContain((await remind({ invoiceId: id })).result);
+    const ref = doc(fs(), `messages/balance_${id}_${todayIst()}`);
+    const m = await getDoc(ref);
+    expect(m.data()).toMatchObject({ kind: 'balance', cust: 'w1', type: `Balance reminder ${no}`, to: '919876543210', template: 'balance_reminder' });
+    expect(m.get('params').slice(0, 4)).toEqual(['Nila', 'Rs. 600', no, 'Clear View']);
+
+    // A failed one can be sent again, with the balance as it is now. It stays one log entry.
+    await fn('collectPayment')({ invoiceId: id, amt: 100, mode: 'Cash', requestId: 'balance-tap-0001' });
+    if (m.get('status') === 'Failed') {
+      await remind({ invoiceId: id });
+      const again = await getDoc(ref);
+      expect(again.get('attempts')).toBe(2);
+      expect(again.get('params')[1]).toBe('Rs. 500');
+      expect(again.get('text')).toContain('a balance of Rs. 500 is due');
+    }
+    await fn('collectPayment')({ invoiceId: id, amt: 500, mode: 'Cash', requestId: 'balance-tap-0002' });
+    expect(await errCode(remind({ invoiceId: id }))).toBe('functions/failed-precondition');
+  });
+
+  it('goes out by itself 3 days after the bill, and stops when it is paid', async () => {
+    // The scheduled job's own code, on the emulator (emulators:exec sets the addresses).
+    const { runBalanceReminders } = await import('../src/balance.js');
+    const { id } = await fn<{ id: string }>('createInvoice')({ requestId: rid(), cust: 'w1', ...cart });
+    const at = (days: number) => new Date(Date.now() + days * 86400e3);
+    const ref = doc(fs(), `messages/balance_${id}_${todayIst()}`);
+    await runBalanceReminders(at(3));
+    expect((await getDoc(ref)).exists()).toBe(false); // switched off in Settings
+    await setDoc(doc(fs(), 'settings/whatsapp'), { autoBalance: true }, { merge: true });
+    await runBalanceReminders(at(2));
+    expect((await getDoc(ref)).exists()).toBe(false); // too early
+    const first = await runBalanceReminders(at(3));
+    expect(first.sent + first.failed).toBe(1);
+    expect((await getDoc(ref)).data()).toMatchObject({ kind: 'balance', by: 'system' });
+    expect(await runBalanceReminders(at(2))).toEqual({ sent: 0, failed: 0, waiting: 0 });
+    await fn('collectPayment')({ invoiceId: id, amt: 600, mode: 'Cash', requestId: 'balance-tap-0003' });
+    expect(await runBalanceReminders(at(6))).toEqual({ sent: 0, failed: 0, waiting: 0 });
+  });
+
+  it('refuses a customer who has not agreed to WhatsApp', async () => {
+    await setDoc(doc(fs(), 'customers/w3'), { name: 'Uma P', phone: '+91 98765 43212', optIn: false, branchId: 'main' });
+    const { id } = await fn<{ id: string }>('createInvoice')({ requestId: rid(), cust: 'w3', ...cart });
+    expect(await errCode(remind({ invoiceId: id }))).toBe('functions/failed-precondition');
+  });
+});

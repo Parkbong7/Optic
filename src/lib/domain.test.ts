@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { seedState } from '../data/seed';
-import { checkupStatus, dueList, latestExam, nextDue, stockStatus } from './domain';
-import type { Product } from '../types';
+import { balanceMsgType, checkupStatus, dueList, lastBalanceReminder, latestExam, nextDue, owedBills, remindedToday, stockStatus } from './domain';
+import { balance } from './billing';
+import type { DbState, Msg, Product } from '../types';
 
 const s = seedState('dev-test', 'Test device');
 
@@ -22,6 +23,30 @@ describe('checkup reminders', () => {
   it('a customer with no exam is reported as no checkup yet', () => {
     const plain = { ...s, exams: [] };
     expect(checkupStatus(plain, s.customers[0]!.id, '2027-01-01')).toBe('No checkup yet');
+  });
+});
+
+describe('balance reminders', () => {
+  const T = '2027-06-01';
+  const bill = owedBills(s)[0]!;
+  const msg = (date: string, status: Msg['status']): Msg => ({ id: date + status, cust: bill.cust, date, type: balanceMsgType(bill), status });
+  const sent = (...msgs: Msg[]): DbState => ({ ...s, msgs });
+
+  it('lists only bills with a customer and money still due, oldest first', () => {
+    const list = owedBills(s);
+    expect(list.length).toBeGreaterThan(0);
+    expect(list.every((i) => i.cust && !i.cancelled && balance(i) > 0)).toBe(true);
+    expect(list.map((i) => i.date)).toEqual(list.map((i) => i.date).sort());
+    expect(owedBills({ ...s, invoices: [{ ...bill, cancelled: true }] })).toEqual([]);
+  });
+
+  it('allows one reminder a day per bill, and another when it failed', () => {
+    expect(remindedToday(sent(), bill, T)).toBe(false);
+    expect(remindedToday(sent(msg(T, 'Sent')), bill, T)).toBe(true);
+    expect(remindedToday(sent(msg('2027-05-31', 'Read')), bill, T)).toBe(false);
+    expect(remindedToday(sent(msg(T, 'Failed')), bill, T)).toBe(false);
+    expect(remindedToday(sent({ ...msg(T, 'Sent'), type: 'Balance reminder OTHER' }), bill, T)).toBe(false);
+    expect(lastBalanceReminder(sent(msg('2027-05-01', 'Read'), msg('2027-05-20', 'Read')), bill)?.date).toBe('2027-05-20');
   });
 });
 

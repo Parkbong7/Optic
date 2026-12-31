@@ -1,4 +1,4 @@
-// Body parameters for the three approved templates. The order must match the {{n}} placeholders
+// Body parameters for the four approved templates. The order must match the {{n}} placeholders
 // in the text submitted to Meta (see functions/README.md, "Templates to submit").
 
 import { displayDate } from './rules.js';
@@ -27,6 +27,15 @@ export const billParams = (name: string, billNo: string, total: number, shop: Sh
   shop.name,
 ];
 
+/** balance_reminder: {{1}} name, {{2}} balance, {{3}} bill number, {{4}} shop, {{5}} shop phone. */
+export const balanceParams = (name: string, left: number, billNo: string, shop: Shop): string[] => [
+  firstName(name),
+  rupees(left),
+  billNo,
+  shop.name,
+  shop.phone,
+];
+
 /** Greets by first name, skipping titles like Mr or Dr. */
 export function firstName(full: string): string {
   const parts = full.trim().split(/\s+/).filter(Boolean);
@@ -49,11 +58,12 @@ export const billFileName = (billNo: string): string => `Bill-${billNo.replace(/
  * Must match the template wording submitted to Meta (functions/README.md).
  */
 export function messageText(kind: string, p: string[]): string | null {
-  const [a = '', b = '', c = '', d = ''] = p;
+  const [a = '', b = '', c = '', d = '', e = ''] = p;
   if (kind === 'reminder') {
     return `Hello ${a}, your last eye checkup at ${b} was on ${c}. It is time to check your eyes again. Call ${d} to book a visit. Reply STOP to stop these messages.`;
   }
   if (kind === 'pickup') return `Hello ${a}, your ${b} is ready for pickup at ${c}. Call ${d} if you have any questions.`;
   if (kind === 'bill') return `[Bill PDF attached]\nHello ${a}, here is your bill ${b} for ${c} from ${d}. Thank you for your visit.`;
+  if (kind === 'balance') return `Hello ${a}, a balance of ${b} is due on your bill ${c} from ${d}. Please pay at the shop, or call ${e} if you have any questions. If you have already paid, please ignore this message. Reply STOP to stop these messages.`;
   return null;
 }

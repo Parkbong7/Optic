@@ -113,6 +113,15 @@ export const lastCheckupQueryLimit = (today: string, months: number): string => 
 /** One reminder per checkup: the document id is the duplicate guard (PDF p.5, messages). */
 export const reminderId = (custId: string, lastCheckup: string): string => `reminder_${custId}_${lastCheckup}`;
 
+// ---------- balance reminders ----------
+
+/** Days from the bill, and then from each reminder, to the next automatic one. */
+export const BALANCE_EVERY_DAYS = 3;
+
+/** The date the next automatic reminder is due. `reminded`: dates of the bill's earlier reminders. */
+export const balanceReminderOn = (billDate: string, reminded: string[]): string =>
+  addDays([billDate, ...reminded].sort().at(-1)!, BALANCE_EVERY_DAYS);
+
 // ---------- message status (PDF p.3, step 5) ----------
 
 export type MsgStatus = 'Queued' | 'Sent' | 'Delivered' | 'Read' | 'Failed' | 'Received' | 'Skipped';

@@ -74,6 +74,7 @@ export function seedState(deviceId: string, deviceName: string): DbState {
       template: 'eye_checkup_reminder',
       pickupTemplate: 'glasses_ready',
       billTemplate: 'bill_copy',
+      balanceTemplate: 'balance_reminder',
       lang: 'en',
       text: 'Hello {{1}}, your last eye checkup at {{2}} was on {{3}}. It is time to check your eyes again. Call {{4}} to book a visit. Reply STOP to stop these messages.',
       ready: true,

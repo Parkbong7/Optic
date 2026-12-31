@@ -82,6 +82,7 @@ where they are missing. If the provider gives the shop another address, change i
 | `onCustomerWritten` | Firestore trigger | Keeps `waPhone` (e.g. `919000055501`) so a STOP reply finds the customer. |
 | `onLensOrderReady` | Firestore trigger | Sends the "glasses ready" message once when an order becomes Ready. |
 | `runRemindersNow`, `sendReminderNow`, `retryMessage`, `sendBill` | Callable | The buttons on the WhatsApp page and the bill. Each checks the caller's role. |
+| `sendBalanceReminder` | Callable | Reminds a customer of the balance on a bill. At most once per bill per day. With `autoBalance` on, `dailyReminders` also sends one 3 days after the bill and every 3 days until it is paid, using at most half the plan's daily limit. Counts as a bill message in the plan. |
 | `sendReply` | Callable | The reply box in WhatsApp, Chats. Sends typed text only within 24 hours of the customer's last message (WhatsApp's rule); never retried by itself. |
 
 Duplicate protection: a reminder's document ID is `reminder_{customer}_{lastCheckup}`, a pickup's is
@@ -108,6 +109,12 @@ Samples: `Priya`, `Progressive lenses`, `Clear View Opticals`, `+91 90000 55500`
 > Hello {{1}}, here is your bill {{2}} for {{3}} from {{4}}. Thank you for your visit.
 
 Samples: `Priya`, `GST-0012`, `Rs. 2,400`, `Clear View Opticals`
+
+**`balance_reminder`**, category Utility:
+
+> Hello {{1}}, a balance of {{2}} is due on your bill {{3}} from {{4}}. Please pay at the shop, or call {{5}} if you have any questions. If you have already paid, please ignore this message. Reply STOP to stop these messages.
+
+Samples: `Priya`, `Rs. 1,200`, `INV/2026-27/0012`, `Clear View Opticals`, `+91 90000 55500`
 
 ## Secrets (stored in Secret Manager, never in the code or Firestore)
 
@@ -149,11 +156,11 @@ Optional: set `ENFORCE_APP_CHECK=true` in `functions/.env` once App Check is on 
 
 ## Firestore fields the functions read
 
-- `settings/whatsapp`: `on, months, time, phoneId, template, pickupTemplate, billTemplate, lang, ready`
+- `settings/whatsapp`: `on, months, time, phoneId, template, pickupTemplate, billTemplate, balanceTemplate, lang, ready, autoBalance`
 - `settings/company`: `name, phone`
 - `customers/{id}`: `name, phone, optIn` (written by the app); `lastCheckup, nextCheckup, waPhone` (written by triggers)
 - `eyeExams/{id}`: `cust, date` · `appointments/{id}`: `cust, date, status` · `lensOrders/{id}`: `cust, item, status`
-- `invoices/{id}`: `no, cust, total, cancelled, pdfPath?` (PDF at `bills/{invoiceId}.pdf` in Storage)
+- `invoices/{id}`: `no, cust, total, pays, cancelled, pdfPath?` (PDF at `bills/{invoiceId}.pdf` in Storage)
 - `roles/{role}`: `perms.whatsapp`, `perms.invoices`. `users/{id}`: `email`, `sessions` (unlocked sign-ins).
 
 ## Test it end to end (Phase 5 "done" check)
