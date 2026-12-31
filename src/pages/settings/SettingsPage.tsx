@@ -20,6 +20,7 @@ import {
   uploadCompanyLogo,
   saveRole,
   saveUser,
+  saveReminderImage,
   saveWa,
   deviceTitle,
   claimSuperAdmin,
@@ -290,6 +291,17 @@ function WhatsAppTab() {
     resolver: zodResolver(waSchema),
     defaultValues: { months: String(s.wa.months), time: s.wa.time, phoneId: s.wa.phoneId, template: s.wa.template, pickupTemplate: s.wa.pickupTemplate, billTemplate: s.wa.billTemplate, balanceTemplate: s.wa.balanceTemplate, lang: s.wa.lang, text: s.wa.text, ready: s.wa.ready, autoBill: s.wa.autoBill !== false, autoBalance: s.wa.autoBalance === true },
   });
+  const [picBusy, setPicBusy] = useState(false);
+  const [picError, setPicError] = useState('');
+  const onPicture = async (file: File | null | undefined) => {
+    if (file === undefined) return;
+    setPicError('');
+    setPicBusy(true);
+    const err = await saveReminderImage(file);
+    setPicBusy(false);
+    setPicError(err ?? '');
+    if (!err) toast.show(file ? 'Reminder picture saved' : 'Reminder picture removed');
+  };
   return (
     <Card>
       <form
@@ -301,7 +313,7 @@ function WhatsAppTab() {
       >
         <FieldGrid>
           <Field label="Send reminder after (months)" error={errors.months?.message}><Input type="number" min={1} max={24} disabled={!edit} {...register('months')} /></Field>
-          <Field label="Send time (India time)" error={errors.time?.message}><Input type="time" disabled={!edit} {...register('time')} /></Field>
+          <Field label="Send time (India time)" hint="Checked every 15 minutes, so messages can go out up to 15 minutes after this time." error={errors.time?.message}><Input type="time" disabled={!edit} {...register('time')} /></Field>
           <Field label="Phone number ID from Meta" hint="Added when the shop goes live (PDF p.1)."><Input placeholder="Added when we go live" disabled={!edit} {...register('phoneId')} /></Field>
           <Field label="Reminder template name" error={errors.template?.message}><Input disabled={!edit} {...register('template')} /></Field>
           <Field label="Template language code" hint="As shown in Meta, such as en or en_US." error={errors.lang?.message}><Input disabled={!edit} {...register('lang')} /></Field>
@@ -312,6 +324,14 @@ function WhatsAppTab() {
           <p className="text-sm text-mute sm:col-span-2">
             {'{{1}}'} customer name, {'{{2}}'} shop name, {'{{3}}'} last checkup date, {'{{4}}'} shop phone. Meta must approve any change to the text. The access token is kept on the server, never on this screen.
           </p>
+          <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
+            {s.wa.reminderImage && <img src={s.wa.reminderImage} alt="Current reminder picture" className="h-24 max-w-[220px] rounded-[10px] border border-line object-contain p-1.5" />}
+            <Field label="Reminder picture (PNG or JPG, under 5 MB). Saved as soon as you choose it." hint="Needed when the reminder template in Meta has an image header. Leave it empty when it has none." error={picError}>
+              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!edit || picBusy} onChange={(e) => void onPicture(e.target.files?.[0])} className="mt-1 block min-h-11 w-full text-sm" />
+            </Field>
+            {s.wa.reminderImage && edit && !picBusy && <TextButton onClick={() => void onPicture(null)}>Remove picture</TextButton>}
+            {picBusy && <p role="status" className="flex items-center gap-2 text-sm text-mute"><Glasses className="size-5 text-blue" /> Saving picture…</p>}
+          </div>
           <div className="sm:col-span-2"><Check label="Also tell customers when glasses are ready" disabled={!edit} {...register('ready')} /></div>
           <div className="sm:col-span-2"><Check label="Send the bill on WhatsApp automatically when it is saved" disabled={!edit} {...register('autoBill')} /></div>
           <div className="sm:col-span-2"><Check label="Remind customers of a balance every 3 days until the bill is paid" disabled={!edit} {...register('autoBalance')} /></div>

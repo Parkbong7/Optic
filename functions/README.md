@@ -98,6 +98,9 @@ Language: English (note the code Meta shows, `en` or `en_US`, and enter it in Se
 
 Samples: `Priya`, `Clear View Opticals`, `8 Jul 2026`, `+91 90000 55500`
 
+If the approved template has an **Image** header, choose the picture in Settings, WhatsApp, Reminder picture. Without it Meta
+refuses the message (error 132012). If the template has no header, leave the picture empty.
+
 **`glasses_ready`**, category Utility:
 
 > Hello {{1}}, your {{2}} is ready for pickup at {{3}}. Call {{4}} if you have any questions.

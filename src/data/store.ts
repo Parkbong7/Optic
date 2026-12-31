@@ -12,7 +12,7 @@
 import { useSyncExternalStore } from 'react';
 import { balanceMsgType, balanceText, remindedToday } from '../lib/domain';
 import { balance, calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, splitPays, stockAt } from '../lib/billing';
-import { logoDataUrl } from '../lib/image';
+import { logoDataUrl, pictureDataUrl } from '../lib/image';
 import { addDays, digits, fmtDate, today } from '../lib/format';
 import { LIVE } from '../lib/firebase';
 import { newRequestId } from '../lib/requestId';
@@ -1339,6 +1339,30 @@ export function saveBilling(input: { gstin: string; gstPrefix: string; billPrefi
   if (input.gstPrefix === input.billPrefix) return 'Use two different prefixes.';
   commit((d) => Object.assign(d.company, { ...input, gstin: g }), { action: 'Billing settings saved', record: 'GST and billing' });
   toLive((m) => m.saveCompany(state.company));
+  return null;
+}
+
+/** Saves the picture sent with checkup reminders; null removes it. Returns an error message, or null when saved. */
+export async function saveReminderImage(file: File | null): Promise<string | null> {
+  let reminderImage = '';
+  if (file) {
+    if (file.size > 5e6 || !/^image\/(png|jpeg|webp)$/.test(file.type)) return 'Choose a PNG or JPG under 5 MB.';
+    try {
+      reminderImage = await pictureDataUrl(file);
+    } catch {
+      return 'This picture could not be used. Try another one.';
+    }
+  }
+  if (isLive) {
+    try {
+      const m = await import('./live');
+      // Wait for the server, so "saved" is only shown once it is really saved.
+      await m.saveWa({ ...state.wa, reminderImage });
+    } catch {
+      return 'The picture could not be saved. Check the internet and try again.';
+    }
+  }
+  commit((d) => (d.wa.reminderImage = reminderImage), { action: file ? 'Reminder picture changed' : 'Reminder picture removed', record: 'WhatsApp' });
   return null;
 }
 

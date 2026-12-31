@@ -1,6 +1,7 @@
 // Meta WhatsApp Cloud API client: approved templates and document upload.
 // https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages
 
+import { createHash } from 'node:crypto';
 import { GRAPH_VERSION, WHATSAPP_TOKEN } from './config.js';
 
 export class MetaError extends Error {
@@ -31,7 +32,7 @@ async function call<T>(path: string, init: RequestInit): Promise<T> {
   return body;
 }
 
-export type TemplateHeader = { type: 'document'; mediaId: string; filename: string };
+export type TemplateHeader = { type: 'document'; mediaId: string; filename: string } | { type: 'image'; mediaId: string };
 
 export interface TemplateMessage {
   phoneId: string;
@@ -53,7 +54,11 @@ export async function sendTemplate(m: TemplateMessage): Promise<string> {
   if (m.header) {
     components.push({
       type: 'header',
-      parameters: [{ type: 'document', document: { id: m.header.mediaId, filename: m.header.filename } }],
+      parameters: [
+        m.header.type === 'image'
+          ? { type: 'image', image: { id: m.header.mediaId } }
+          : { type: 'document', document: { id: m.header.mediaId, filename: m.header.filename } },
+      ],
     });
   }
   if (m.params.length) {
@@ -76,14 +81,31 @@ export async function sendTemplate(m: TemplateMessage): Promise<string> {
 }
 
 /** Uploads a PDF to Meta's media store (kept by Meta for 30 days) and returns its media ID. */
-export async function uploadPdf(phoneId: string, bytes: Uint8Array, filename: string): Promise<string> {
+export const uploadPdf = (phoneId: string, bytes: Uint8Array, filename: string): Promise<string> =>
+  uploadMedia(phoneId, bytes, 'application/pdf', filename);
+
+async function uploadMedia(phoneId: string, bytes: Uint8Array, type: string, filename: string): Promise<string> {
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');
-  form.append('type', 'application/pdf');
-  form.append('file', new Blob([bytes], { type: 'application/pdf' }), filename);
+  form.append('type', type);
+  form.append('file', new Blob([bytes], { type }), filename);
   const body = await call<{ id?: string }>(`${phoneId}/media`, { method: 'POST', body: form });
   if (!body.id) throw new MetaError('Meta did not return a media ID', null, 200);
   return body.id;
+}
+
+const IMAGE_REUSE_MS = 24 * 60 * 60 * 1000;
+let lastImage: { key: string; mediaId: string; at: number } | null = null;
+
+/** Uploads a picture kept as a data URL and returns its media ID. The same picture is uploaded once, not for every customer. */
+export async function uploadImage(phoneId: string, dataUrl: string): Promise<string> {
+  const m = /^data:(image\/(?:jpeg|png));base64,(.+)$/.exec(dataUrl);
+  if (!m) throw new Error('The reminder picture could not be read. Choose it again in Settings, WhatsApp.');
+  const key = createHash('sha256').update(`${phoneId} ${dataUrl}`).digest('hex');
+  if (lastImage?.key === key && Date.now() - lastImage.at < IMAGE_REUSE_MS) return lastImage.mediaId;
+  const mediaId = await uploadMedia(phoneId, Buffer.from(m[2]!, 'base64'), m[1]!, m[1] === 'image/png' ? 'reminder.png' : 'reminder.jpg');
+  lastImage = { key, mediaId, at: Date.now() };
+  return mediaId;
 }
 
 /**

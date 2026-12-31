@@ -86,6 +86,8 @@ export interface WaSettings {
   ready: boolean;
   /** Remind customers of a balance every 3 days until the bill is paid. Missing = off. */
   autoBalance?: boolean;
+  /** Picture for a checkup template with an image header, as a JPG data URL. Missing or empty = the template has none. */
+  reminderImage?: string;
   /** Set by the reminder job; the date of the last daily run. */
   lastRunDate?: string | null;
 }

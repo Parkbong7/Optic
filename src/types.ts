@@ -84,6 +84,8 @@ export interface WaSettings {
   ready: boolean;
   /** Send the bill on WhatsApp by itself when it is saved (customer agreed to WhatsApp). Missing = on. */
   autoBill?: boolean;
+  /** Picture for a checkup template with an image header, as a JPG data URL. Missing or empty = none. */
+  reminderImage?: string;
   /** Remind customers of a balance every 3 days until the bill is paid. Missing = off. */
   autoBalance?: boolean;
 }

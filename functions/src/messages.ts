@@ -5,7 +5,7 @@
 import { FieldValue, Timestamp, type DocumentReference } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { COL, db, type WaSettings } from './config.js';
-import { MetaError, sendTemplate, type TemplateHeader } from './meta.js';
+import { MetaError, sendTemplate, uploadImage, type TemplateHeader } from './meta.js';
 import { istParts, retryDate, type MsgStatus } from './rules.js';
 import { messageText } from './templates.js';
 import { countUsage, shopPlan, usageIn } from './plan.js';
@@ -126,13 +126,18 @@ export async function deliver(ref: DocumentReference, wa: WaSettings): Promise<'
     return 'failed';
   }
   try {
+    // Added here and not saved on the message, so trying again uses the picture now in Settings.
+    const header: TemplateHeader | null =
+      claimed.kind === 'reminder' && wa.reminderImage
+        ? { type: 'image', mediaId: await uploadImage(wa.phoneId, wa.reminderImage) }
+        : (claimed.header ?? null);
     const metaId = await sendTemplate({
       phoneId: wa.phoneId,
       to: claimed.to,
       template: claimed.template,
       lang: claimed.lang || wa.lang,
       params: claimed.params,
-      ...(claimed.header ? { header: claimed.header } : {}),
+      ...(header ? { header } : {}),
     });
     await ref.update({ status: 'Sent', metaId, error: null, errorCode: null, claimedAt: null, updatedAt: Timestamp.now() });
     logger.info('WhatsApp sent', { id: ref.id, metaId });
