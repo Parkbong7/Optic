@@ -3,6 +3,7 @@
 
 import { Timestamp } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
+import { logger } from 'firebase-functions';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { requireAccess } from './access.js';
 import { BalanceBlocked, remindBalance } from './balance.js';
@@ -77,9 +78,12 @@ export function pdfBytes(b64: string): Buffer {
 }
 
 export const sendBill = onCall(opts, async (req) => {
+  // The customer is waiting at the counter: steps that do not need each other run together.
+  const started = Date.now();
   const { uid, name: who } = await requireAccess(req, 'invoices', 2);
   const invoiceId = str(req.data?.invoiceId, 'bill');
-  const inv = (await db.collection(COL.invoices).doc(invoiceId).get()).data();
+  const [invSnap, wa, shop] = await Promise.all([db.collection(COL.invoices).doc(invoiceId).get(), waSettings(), company(), assertCanSend('bill')]);
+  const inv = invSnap.data();
   if (!inv) throw new HttpsError('not-found', 'Bill not found.');
   if (inv.cancelled) throw new HttpsError('failed-precondition', 'This bill is cancelled.');
   const c = inv.cust ? (await db.collection(COL.customers).doc(String(inv.cust)).get()).data() : undefined;
@@ -88,15 +92,15 @@ export const sendBill = onCall(opts, async (req) => {
   const to = waPhone(c.phone as string | undefined);
   if (!to) throw new HttpsError('failed-precondition', "The customer's phone number is not a valid mobile number.");
 
-  const wa = await waSettings();
   if (!wa.phoneId) throw new HttpsError('failed-precondition', 'The Meta phone number ID is not set in Settings, WhatsApp.');
-  await assertCanSend('bill');
+  const checked = Date.now();
   const file = getStorage().bucket().file(String(inv.pdfPath ?? `bills/${invoiceId}.pdf`));
   let bytes: Buffer;
+  let copy: Promise<unknown> = Promise.resolve();
   if (typeof req.data?.pdf === 'string') {
     // The app sends the PDF with the call; the server keeps a copy. No browser upload, so no Storage rules involved.
     bytes = pdfBytes(req.data.pdf);
-    await file.save(bytes, { contentType: 'application/pdf', resumable: false });
+    copy = file.save(bytes, { contentType: 'application/pdf', resumable: false });
   } else {
     // Older app versions upload the PDF to Storage first.
     const [exists] = await file.exists();
@@ -105,9 +109,13 @@ export const sendBill = onCall(opts, async (req) => {
   }
   const no = String(inv.no ?? invoiceId);
   const filename = billFileName(no);
-  const mediaId = await uploadPdf(wa.phoneId, bytes, filename).catch((e: Error) => {
-    throw new HttpsError('unavailable', `WhatsApp did not accept the PDF: ${e.message}`);
-  });
+  const [mediaId] = await Promise.all([
+    uploadPdf(wa.phoneId, bytes, filename).catch((e: Error) => {
+      throw new HttpsError('unavailable', `WhatsApp did not accept the PDF: ${e.message}`);
+    }),
+    copy,
+  ]);
+  const uploaded = Date.now();
 
   const result = await createAndSend(
     `bill_${invoiceId}_${Date.now()}`,
@@ -117,7 +125,7 @@ export const sendBill = onCall(opts, async (req) => {
       type: `Bill ${no}`,
       to,
       template: wa.billTemplate,
-      params: billParams(String(c.name ?? ''), no, Number(inv.total ?? 0), await company()),
+      params: billParams(String(c.name ?? ''), no, Number(inv.total ?? 0), shop),
       header: { type: 'document', mediaId, filename },
       ref: invoiceId,
       by: uid,
@@ -126,6 +134,8 @@ export const sendBill = onCall(opts, async (req) => {
   ).catch((e) => {
     throw e instanceof PlanBlocked ? new HttpsError('resource-exhausted', e.message) : e;
   });
+  const done = Date.now();
+  logger.info('Bill send time', { invoiceId, result, totalMs: done - started, checksMs: checked - started, pdfMs: uploaded - checked, sendMs: done - uploaded });
   await audit(who, result === 'sent' ? 'Bill sent on WhatsApp' : 'Bill WhatsApp send failed', no);
   return { result };
 });

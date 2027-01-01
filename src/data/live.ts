@@ -164,27 +164,33 @@ let stopData: () => void = () => undefined;
 // ---------- keeping the busy server functions awake ----------
 // Google stops a server function after about 15 minutes without use, and the next click then
 // waits a few seconds while it starts again. While the app is open and on screen, a tiny request
-// every 10 minutes keeps the ones used at the counter running. The request carries no data and
+// every 10 minutes keeps the ones used at the counter running, and so does coming back to the app. The request carries no data and
 // does nothing on the server (it is refused before any code of ours runs); it only starts the
 // function. Free for a shop: a few thousand calls a month against Google's 2 million free.
 const WARM = ['createInvoice', 'createLensOrder', 'collectPayment', 'stockMove', 'sendBill'];
 let warmTimer = 0;
+let warmedAt = 0;
 function wake(names: string[]) {
   if (USE_EMULATORS) return;
   for (const name of names) {
     void fetch(`https://${FUNCTIONS_REGION}-${firebaseConfig.projectId}.cloudfunctions.net/${name}`, { mode: 'no-cors', keepalive: true }).catch(() => undefined);
   }
 }
-function warmUp() {
-  if (document.visibilityState === 'visible') wake(WARM);
+/** Called often (screen shown again, Finish bill pressed), so at most once a minute. */
+export function warmUp() {
+  if (document.visibilityState !== 'visible' || Date.now() - warmedAt < 60_000) return;
+  warmedAt = Date.now();
+  wake(WARM);
 }
 function startWarm() {
   if (USE_EMULATORS || warmTimer) return;
   warmUp();
   warmTimer = window.setInterval(warmUp, 10 * 60 * 1000);
+  document.addEventListener('visibilitychange', warmUp);
 }
 function stopWarm() {
   window.clearInterval(warmTimer);
+  document.removeEventListener('visibilitychange', warmUp);
   warmTimer = 0;
 }
 let stage: AuthStage = 'checking';
@@ -411,6 +417,7 @@ export async function collectPayment(invoiceId: string, amt: number, mode: strin
 export const machineCall = async (name: 'machineStart' | 'machineStatus' | 'machineStop' | 'machineResolve', input: Record<string, unknown>) =>
   (await call<unknown, MachinePay>(name)(input)).data;
 export const cancelInvoice = (invoiceId: string, reason: string) => call('cancelInvoice')({ invoiceId, reason });
+export const deleteCustomer = (customerId: string) => call('deleteCustomer')({ customerId });
 export const createLensOrder = (input: { cust: string; item: string; lab: string; due: string }, reqId?: string) =>
   call('createLensOrder')({ requestId: reqId ?? requestId(), ...input });
 export const stockMove = (input: { productId: string; type: 'Opening' | 'Purchase' | 'Damage' | 'Count'; qty: number; cost: number; sup?: string; ref?: string }) =>

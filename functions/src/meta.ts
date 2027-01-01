@@ -1,6 +1,7 @@
 // Meta WhatsApp Cloud API client: approved templates and document upload.
 // https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages
 
+import { logger } from 'firebase-functions';
 import { createHash } from 'node:crypto';
 import { GRAPH_VERSION, WHATSAPP_TOKEN } from './config.js';
 
@@ -64,7 +65,7 @@ export async function sendTemplate(m: TemplateMessage): Promise<string> {
   if (m.params.length) {
     components.push({ type: 'body', parameters: m.params.map((text) => ({ type: 'text', text: cleanParam(text) })) });
   }
-  const body = await call<{ messages?: { id: string }[] }>(`${m.phoneId}/messages`, {
+  const body = await call<{ messages?: { id: string; message_status?: string }[] }>(`${m.phoneId}/messages`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -77,6 +78,8 @@ export async function sendTemplate(m: TemplateMessage): Promise<string> {
   });
   const id = body.messages?.[0]?.id;
   if (!id) throw new MetaError('Meta did not return a message ID', null, 200);
+  // "accepted", or "held_for_quality_assessment" when Meta keeps the message back for a while.
+  logger.info('Meta answer', { metaId: id, template: m.template, messageStatus: body.messages?.[0]?.message_status ?? null });
   return id;
 }
 

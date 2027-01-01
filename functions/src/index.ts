@@ -7,6 +7,7 @@ export { loginOptions, pinLogin, sessionInfo, unlock, lockApp, linkEmail, setupS
 export { createInvoice, collectPayment, cancelInvoice, createLensOrder } from './sales.js';
 // Card machines (Paytm, Pine Labs).
 export { machineStart, machineStatus, machineStop, machineResolve, machineSweep } from './machinePay.js';
+export { deleteCustomer } from './customers.js';
 export { stockMove } from './stock.js';
 export { nightly, rebuildTotals } from './jobs.js';
 

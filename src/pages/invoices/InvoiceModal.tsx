@@ -15,7 +15,7 @@ import { cancelInvoice, collectPayment, downloadInvoicePdf, queueInvoiceMessage,
 import { useAccess } from '../../hooks/useAccess';
 import { usePhone } from '../../hooks/useMedia';
 import { balance, receiptsOf } from '../../lib/billing';
-import { remindedToday } from '../../lib/domain';
+import { billedTo, remindedToday } from '../../lib/domain';
 import { fmtDate, inr } from '../../lib/format';
 import { invoiceView } from '../../lib/invoiceView';
 import { newRequestId } from '../../lib/requestId';
@@ -50,7 +50,7 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
   if (!inv) return <Modal open={false} onClose={onClose} title="Bill">{null}</Modal>;
 
   const b = balance(inv);
-  const v = invoiceView(inv, s.company, cust, s.orders);
+  const v = invoiceView(inv, s.company, billedTo(s, inv), s.orders);
   const fit = phone && layout === 'A4' && !actual;
   const later = receiptsOf(inv);
   const bill = layout === 'Thermal' ? <InvoiceReceipt v={v} company={s.company} /> : <InvoiceA4 v={v} company={s.company} />;

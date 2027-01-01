@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('firebase-functions', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock('./config.js', () => ({ GRAPH_VERSION: { value: () => 'v1' }, WHATSAPP_TOKEN: { value: () => 'token' } }));
 const { sendTemplate, uploadImage } = await import('./meta.js');
 

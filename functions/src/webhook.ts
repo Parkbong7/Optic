@@ -14,7 +14,10 @@ import { META_STATUS, istParts, isStopReply, nextStatus, retryDate, validSignatu
 interface MetaStatus {
   id: string;
   status: string;
+  /** When it happened at Meta, in seconds. */
+  timestamp?: string;
   recipient_id?: string;
+  pricing?: { category?: string; type?: string };
   errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[];
 }
 interface MetaInbound {
@@ -72,6 +75,8 @@ async function handle(p: MetaPayload) {
 }
 
 async function onStatus(s: MetaStatus) {
+  // Shows whether a slow message waited at Meta (late `at`) or only its report came late.
+  logger.info('Meta status', { metaId: s.id, status: s.status, at: s.timestamp ? new Date(Number(s.timestamp) * 1000).toISOString() : null, category: s.pricing?.category ?? null, pricing: s.pricing?.type ?? null, code: s.errors?.[0]?.code ?? null });
   const incoming = META_STATUS[s.status];
   if (!incoming) return;
   const snap = await messagesCol().where('metaId', '==', s.id).limit(1).get();

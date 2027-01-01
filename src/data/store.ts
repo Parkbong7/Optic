@@ -10,7 +10,7 @@
 // cart stays in this browser.
 
 import { useSyncExternalStore } from 'react';
-import { balanceMsgType, balanceText, remindedToday } from '../lib/domain';
+import { balanceMsgType, balanceText, billedTo, deleteBlock, remindedToday } from '../lib/domain';
 import { balance, calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, splitPays, stockAt } from '../lib/billing';
 import { logoDataUrl, pictureDataUrl } from '../lib/image';
 import { addDays, digits, fmtDate, today } from '../lib/format';
@@ -477,6 +477,35 @@ export function saveExam(custId: string, input: ExamInput): void {
   putLive('eyeExams', id);
 }
 
+/**
+ * Deletes a customer with their checkups, visits and messages. Bills and lens orders stay and keep the
+ * name and phone. Returns an error message, or null when deleted.
+ */
+export async function deleteCustomer(id: string): Promise<string | null> {
+  const c = state.customers.find((x) => x.id === id);
+  if (!c) return 'Customer not found.';
+  const why = deleteBlock(state, id);
+  if (why) return why;
+  if (LIVE) {
+    const err = await callLive((m) => m.deleteCustomer(id));
+    if (err) return err;
+  } else {
+    commit(
+      (d) => {
+        const buyer = { name: c.name, phone: c.phone, city: c.city };
+        for (const x of [...d.invoices, ...d.orders]) if (x.cust === id) x.buyer = buyer;
+        d.exams = d.exams.filter((x) => x.cust !== id);
+        d.appts = d.appts.filter((x) => x.cust !== id);
+        d.msgs = d.msgs.filter((x) => x.cust !== id);
+        d.customers = d.customers.filter((x) => x.id !== id);
+      },
+      { action: 'Customer deleted', record: c.name },
+    );
+  }
+  if (state.cart?.cust === id) updateCart({ cust: '' });
+  return null;
+}
+
 export const findName = (id: string) => state.customers.find((c) => c.id === id)?.name ?? id;
 
 // ---------- appointments ----------
@@ -828,9 +857,19 @@ export async function cancelInvoice(invoiceId: string, reason: string): Promise<
   return null;
 }
 
+/**
+ * Called when "Finish bill" is pressed: while the GST choice is on screen, the server functions wake up
+ * and the PDF code loads, so the bill reaches WhatsApp within seconds of being saved.
+ */
+export function prepareBillSend() {
+  if (!liveModule) return;
+  void liveModule.then((m) => m.warmUp());
+  void Promise.all([import('../lib/invoicePdf'), import('../lib/image')]).catch(() => undefined);
+}
+
 async function billPdf(inv: Invoice): Promise<Uint8Array> {
   const [{ invoicePdf }, { logoJpeg }] = await Promise.all([import('../lib/invoicePdf'), import('../lib/image')]);
-  return invoicePdf(inv, state.company, state.customers.find((x) => x.id === inv.cust), state.orders, await logoJpeg(state.company.logo));
+  return invoicePdf(inv, state.company, billedTo(state, inv), state.orders, await logoJpeg(state.company.logo));
 }
 
 function savePdf(bytes: Uint8Array, name: string) {

@@ -2,7 +2,7 @@
 // condition tracker, pupil distance, eye pressure, bills and messages.
 
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Button, Card, Empty, KPI_CELL, PageHeader, Pill, STATUS_TONE, Status, Tabs, TextButton } from '../../components/ui/primitives';
 import { Table } from '../../components/ui/forms';
 import { orderNo } from '../../data/store';
@@ -12,6 +12,7 @@ import { EyeCard } from '../../components/eye/EyeCard';
 import { InvoiceModal } from '../invoices/InvoiceModal';
 import { CustomerFormModal } from './CustomerForm';
 import { CheckupFormModal } from './CheckupForm';
+import { DeleteCustomerModal } from './DeleteCustomer';
 import { EyeReportModal } from './EyeReportModal';
 import { useAccess } from '../../hooks/useAccess';
 import { balance, invoiceStatus } from '../../lib/billing';
@@ -33,9 +34,11 @@ function diffText(a: Eye, b: Eye | undefined): string {
 
 export function CustomerProfile() {
   const { id = '' } = useParams();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { s, can } = useAccess();
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [checkup, setCheckup] = useState(false);
   const [report, setReport] = useState(false);
   const [invoiceId, setInvoiceId] = useState<string | null>(null);
@@ -50,7 +53,7 @@ export function CustomerProfile() {
       <>
         <Link to="/customers" className="font-semibold text-blue hover:underline">Back to customers</Link>
         <Card className="mt-4">
-          <Empty>No customer with this link. They may have been removed from this demo.</Empty>
+          <Empty>No customer with this link. They may have been deleted.</Empty>
         </Card>
       </>
     );
@@ -122,6 +125,7 @@ export function CustomerProfile() {
         actions={
           <>
             {can('customers', 2) && <Button icon="user" onClick={() => setEditing(true)}>Edit</Button>}
+            {can('setup', 2) && <Button variant="danger" onClick={() => setDeleting(true)}>Delete</Button>}
             {e && <Button icon="inv" onClick={() => setReport(true)}>Eye report</Button>}
             {can('appointments', 2) && (
               <Link to={`/appointments?new=${c.id}`} className="inline-flex min-h-11 items-center gap-2 rounded-[9px] border border-line bg-white px-4 font-semibold hover:border-blue hover:text-blue">
@@ -266,6 +270,7 @@ export function CustomerProfile() {
       )}
 
       <CustomerFormModal open={editing} onClose={() => setEditing(false)} customer={c} />
+      <DeleteCustomerModal open={deleting} onClose={() => setDeleting(false)} customer={c} onDeleted={() => navigate('/customers', { replace: true })} />
       <CheckupFormModal open={checkup} onClose={() => setCheckup(false)} customerId={c.id} />
       <EyeReportModal open={report} onClose={() => setReport(false)} customerId={c.id} />
       <InvoiceModal invoiceId={invoiceId} onClose={() => setInvoiceId(null)} />
