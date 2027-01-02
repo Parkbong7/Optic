@@ -17,11 +17,11 @@ const standalone = () =>
   window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
 
 /** iPhone and iPad have no install button; the user adds the app from Safari's Share menu. */
-const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 /** Android's Chrome often holds its install offer back (just opened, or turned down before), and some browsers
  *  never send one. The app can still be added from the browser's own menu. */
-const isAndroid = () => /android/i.test(navigator.userAgent);
+export const isAndroid = () => /android/i.test(navigator.userAgent);
 
 export function startInstallSupport(): void {
   window.addEventListener('beforeinstallprompt', (e) => {

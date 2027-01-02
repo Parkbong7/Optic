@@ -10,6 +10,7 @@
 // cart stays in this browser.
 
 import { useSyncExternalStore } from 'react';
+import { sharePdf } from '../lib/print';
 import { balanceMsgType, balanceText, billedTo, deleteBlock, latestExam, remindedToday } from '../lib/domain';
 import { balance, calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, splitPays, stockAt } from '../lib/billing';
 import { logoDataUrl, pictureDataUrl } from '../lib/image';
@@ -901,12 +902,13 @@ async function eyeReport(custId: string): Promise<{ bytes: Uint8Array; name: str
   return v && { bytes: eyeReportPdf(v, state.company, await logoJpeg(state.company.logo)), name: v.fileName };
 }
 
-/** Saves the customer's eye report (last checkup) as a PDF file on this device. Returns an error message, or null. */
-export async function downloadEyeReport(custId: string): Promise<string | null> {
+/** Saves the customer's eye report (last checkup) as a PDF file on this device, or opens the phone's share menu to print it. Returns an error message, or null. */
+export async function downloadEyeReport(custId: string, print = false): Promise<string | null> {
   try {
     const r = await eyeReport(custId);
     if (!r) return 'No checkup yet.';
-    savePdf(r.bytes, r.name);
+    if (print) await sharePdf(r.bytes, r.name);
+    else savePdf(r.bytes, r.name);
     return null;
   } catch (e) {
     return loadError(e) ?? 'The PDF could not be made. Try again.';
@@ -948,12 +950,14 @@ export async function downloadReportPdf(report: Omit<ReportPdfInput, 'printed' |
   }
 }
 
-/** Saves the bill as a PDF file on this device. Returns an error message, or null. */
-export async function downloadInvoicePdf(invoiceId: string): Promise<string | null> {
+/** Saves the bill as a PDF file on this device, or opens the phone's share menu to print it. Returns an error message, or null. */
+export async function downloadInvoicePdf(invoiceId: string, print = false): Promise<string | null> {
   const inv = state.invoices.find((x) => x.id === invoiceId);
   if (!inv) return 'Bill not found.';
   try {
-    savePdf(await billPdf(inv), `${inv.no.replace(/[^\w-]+/g, '-')}.pdf`);
+    const name = `${inv.no.replace(/[^\w-]+/g, '-')}.pdf`;
+    if (print) await sharePdf(await billPdf(inv), name);
+    else savePdf(await billPdf(inv), name);
     return null;
   } catch (e) {
     return loadError(e) ?? 'The PDF could not be made. Try again.';

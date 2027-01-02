@@ -18,6 +18,7 @@ import { balance, receiptsOf } from '../../lib/billing';
 import { billedTo, remindedToday } from '../../lib/domain';
 import { fmtDate, inr } from '../../lib/format';
 import { invoiceView } from '../../lib/invoiceView';
+import { printsByShare } from '../../lib/print';
 import { newRequestId } from '../../lib/requestId';
 import type { Pay } from '../../types';
 import { ReceiptModal, type ReceiptRef } from './ReceiptModal';
@@ -51,6 +52,13 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
 
   const b = balance(inv);
   const v = invoiceView(inv, s.company, billedTo(s, inv), s.orders);
+  // Phones print the A4 PDF from their share menu; the thermal slip has no PDF, so it prints from the page.
+  const print = async () => {
+    if (layout !== 'A4' || !printsByShare()) return window.print();
+    toast.show("Choose Print, or your printer's app");
+    const err = await downloadInvoicePdf(inv.id, true);
+    if (err) toast.show(err);
+  };
   const fit = phone && layout === 'A4' && !actual;
   const later = receiptsOf(inv);
   const bill = layout === 'Thermal' ? <InvoiceReceipt v={v} company={s.company} /> : <InvoiceA4 v={v} company={s.company} />;
@@ -88,7 +96,7 @@ export function InvoiceModal({ invoiceId, onClose }: { invoiceId: string | null;
               </AsyncButton>
             )}
             <AsyncButton busyText="Preparing…" onClick={() => downloadInvoicePdf(inv.id).then((err) => err && toast.show(err))}>Download PDF</AsyncButton>
-            <Button onClick={() => window.print()}>Print</Button>
+            <AsyncButton busyText="Preparing…" onClick={print}>Print</AsyncButton>
             {!phone && <Button variant="primary" onClick={onClose}>Done</Button>}
           </>
         }
