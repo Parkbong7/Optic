@@ -33,7 +33,7 @@ Deploy `functions`, `firestore:rules`, `storage` and `hosting` together: the old
 | Function | Kind | What it does |
 | --- | --- | --- |
 | `createInvoice` | Callable, Billing edit | One transaction: next number from its own series (`INV/26-27/0001`, `BIL/...`), stock taken, payment recorded, lens orders made. Refuses more than is in stock. A repeated request makes one bill. |
-| `collectPayment` | Callable, Invoices edit | Balance on an advance bill; never more than is due. Each payment gets its own receipt number (RCP/yy-yy/0001, own counter) and today's date; the bill keeps its date. Same `requestId` twice saves once. |
+| `collectPayment` | Callable, Invoices edit | Balance on an advance bill; never more than is due. The payment is added to the bill with today's date, and the printed bill shows it. It keeps an internal number (RCP/yy-yy/0001, own counter) that marks it as paid later; the bill keeps its date. Same `requestId` twice saves once. |
 | `cancelInvoice` | Callable, Invoices edit | Reason required; the bill and its number stay; stock returns. |
 | `stockMove` | Callable, Inventory edit | Opening stock, stock in (updates cost), damage (not below zero) and counts. The item's `qty` changes only here and in bills. |
 | `importItems` | Callable, Inventory edit | The bulk upload page: up to 200 new items in one transaction, each with an "Opening" stock entry. One wrong item and nothing is saved. Same `requestId` twice adds once. Never changes an existing item. |

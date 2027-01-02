@@ -422,9 +422,8 @@ export async function createInvoice(cart: Cart, gst: boolean, reqId = requestId(
   const r = await call<unknown, { id: string; no: string }>('createInvoice')({ requestId: reqId, ...cart, gst });
   return r.data;
 }
-export async function collectPayment(invoiceId: string, amt: number, mode: string, reqId: string): Promise<string> {
-  const r = await call<unknown, { receipt: string }>('collectPayment')({ requestId: reqId, invoiceId, amt, mode });
-  return r.data.receipt;
+export async function collectPayment(invoiceId: string, amt: number, mode: string, reqId: string): Promise<void> {
+  await call<unknown, unknown>('collectPayment')({ requestId: reqId, invoiceId, amt, mode });
 }
 // Card machines: every call returns how the payment stands now.
 export const machineCall = async (name: 'machineStart' | 'machineStatus' | 'machineStop' | 'machineResolve', input: Record<string, unknown>) =>

@@ -87,6 +87,22 @@ describe('price on the bill', () => {
   });
 });
 
+describe('collecting a balance', () => {
+  it('adds the payment to the bill once, and never more than is due', async () => {
+    const { balance, invoiceStatus } = await import('../lib/billing');
+    const bill = () => store.getState().invoices.find((i) => i.id === owing.id)!;
+    const owing = store.getState().invoices.find((i) => i.cust && balance(i) > 10)!;
+    const due = balance(owing);
+    expect(await store.collectPayment(owing.id, due + 1, 'Cash', 'tap-0')).toContain('is due on this bill');
+    expect(await store.collectPayment(owing.id, 10, 'UPI', 'tap-1')).toBeNull();
+    expect(await store.collectPayment(owing.id, 10, 'UPI', 'tap-1')).toBeNull();
+    expect(bill().pays).toHaveLength(owing.pays.length + 1);
+    expect([balance(bill()), invoiceStatus(bill())]).toEqual([due - 10, 'Part paid']);
+    expect(await store.collectPayment(owing.id, due - 10, 'Cash', 'tap-2')).toBeNull();
+    expect([balance(bill()), invoiceStatus(bill()), bill().total]).toEqual([0, 'Paid', owing.total]);
+  });
+});
+
 describe('correcting and deleting a checkup', () => {
   it('changes only that checkup, and the next date follows the one that is left', async () => {
     const { examsOf, latestExam, nextDue } = await import('../lib/domain');

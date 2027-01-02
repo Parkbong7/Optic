@@ -222,7 +222,7 @@ export function MachineWatch() {
     const r = await machineAction('machineResolve', { id: p.id, action });
     if ('error' in r) return toast.show(r.error);
     if (r.status === 'saved') {
-      toast.show(`Saved as ${r.no}`);
+      toast.show(r.kind === 'receipt' ? 'Payment added to the bill' : `Saved as ${r.no}`);
       setBillId(r.invoiceId);
     } else toast.show('Refund recorded');
   };
@@ -236,10 +236,10 @@ export function MachineWatch() {
           </p>
           <p className="mt-1 text-sm">{p.note}</p>
           <p className="mt-1 text-sm text-mute">
-            Save the {p.kind} only if you have not already made another one for this sale. Otherwise refund the customer on the machine, then record it here.
+            {p.kind === 'receipt' ? 'Add it to the bill only if this balance has not already been saved another way.' : 'Save the bill only if you have not already made another one for this sale.'} Otherwise refund the customer on the machine, then record it here.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <AsyncButton busyText="Saving…" onClick={() => resolve(p, 'save')}>Save the {p.kind}</AsyncButton>
+            <AsyncButton busyText="Saving…" onClick={() => resolve(p, 'save')}>{p.kind === 'receipt' ? 'Add it to the bill' : 'Save the bill'}</AsyncButton>
             <AsyncButton busyText="Saving…" onClick={() => resolve(p, 'refunded')}>I refunded it on the machine</AsyncButton>
           </div>
         </div>
@@ -250,7 +250,7 @@ export function MachineWatch() {
         onClose={() => setResume(null)}
         onSaved={(p) => {
           setResume(null);
-          toast.show(`Payment received. Saved as ${p.no}`);
+          toast.show(p.kind === 'receipt' ? 'Payment received and added to the bill' : `Payment received. Saved as ${p.no}`);
           setBillId(p.invoiceId);
         }}
       />

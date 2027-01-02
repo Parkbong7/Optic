@@ -837,27 +837,18 @@ export function saveUpiQr(q: UpiQrSettings): void {
 }
 
 /**
- * A balance paid later on a bill. It gets its own receipt number and today's date, so it counts in
- * today's money received; the bill keeps its own date and prints as it was issued. The same reqId
- * sent twice (a double tap or a retry) saves one receipt. Returns the receipt number or an error.
+ * A balance paid later. It is added to the bill's payments with today's date, so it counts in today's
+ * money received; the bill keeps its own number and date. The same reqId sent twice (a double tap or a
+ * retry) is saved once. Returns an error message, or null when saved.
  */
-export async function collectPayment(invoiceId: string, amt: number, mode: string, reqId: string): Promise<{ receipt: string } | { error: string }> {
-  if (liveModule) {
-    const m = await liveModule;
-    try {
-      return { receipt: await m.collectPayment(invoiceId, amt, mode, reqId) };
-    } catch (e) {
-      return { error: m.errorText(e) };
-    }
-  }
+export async function collectPayment(invoiceId: string, amt: number, mode: string, reqId: string): Promise<string | null> {
+  if (LIVE) return callLive((m) => m.collectPayment(invoiceId, amt, mode, reqId));
   const inv = state.invoices.find((x) => x.id === invoiceId);
-  if (!inv) return { error: 'Bill not found.' };
-  const same = inv.pays.find((p) => p.rid === reqId);
-  if (same?.no) return { receipt: same.no };
-  if (inv.cancelled) return { error: 'This bill is cancelled.' };
+  if (!inv) return 'Bill not found.';
+  if (inv.pays.some((p) => p.rid === reqId)) return null;
+  if (inv.cancelled) return 'This bill is cancelled.';
   const before = Math.round((inv.total - paid(inv)) * 100) / 100;
-  if (amt > before) return { error: `Only ${before} is due on this bill.` };
-  let receipt = '';
+  if (amt > before) return `Only ${before} is due on this bill.`;
   commit(
     (d) => {
       const i = d.invoices.find((x) => x.id === invoiceId);
@@ -865,12 +856,11 @@ export async function collectPayment(invoiceId: string, amt: number, mode: strin
       const date = today();
       const nr = nextReceiptNumber(d.seq, date);
       d.seq = nr.seq;
-      receipt = nr.no;
       i.pays.push({ date, amt, mode, no: nr.no, rid: reqId, by: currentUser(d)?.name ?? '', before });
     },
     { action: 'Payment collected', record: inv.no },
   );
-  return { receipt };
+  return null;
 }
 
 /** Cancel with a reason. The bill is kept, stock returns, the bill leaves sales reports (PDF p.2–3). */
