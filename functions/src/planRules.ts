@@ -12,7 +12,7 @@ export interface ShopPlan {
   /** Name shown to the shop, e.g. "Standard". */
   name: string;
   status: PlanStatus;
-  /** Bill and glasses-ready messages a day, India time. null = no limit. */
+  /** Bill, eye report and glasses-ready messages a day, India time. null = no limit. */
   msgsPerDay: number | null;
   /** Checkup reminders and offers a calendar month. null = no limit. */
   remindersPerMonth: number | null;
@@ -25,10 +25,11 @@ export interface ShopPlan {
 }
 
 /** Message kinds as in messages.ts. */
-type Kind = 'reminder' | 'pickup' | 'bill' | 'balance' | 'reply' | 'chat';
+type Kind = 'reminder' | 'pickup' | 'bill' | 'report' | 'balance' | 'reply' | 'chat';
 
-/** The counter a message goes on. A balance reminder is about a bill, so it counts (and is charged) as a bill message. */
-export const usageKey = (kind: Kind): keyof UsageCounts => (kind === 'balance' ? 'bill' : kind);
+/** The counter a message goes on. A balance reminder is about a bill, so it counts (and is charged) as a bill message.
+ *  An eye report is a PDF sent at the counter like a bill, and counts as one too. */
+export const usageKey = (kind: Kind): keyof UsageCounts => (kind === 'balance' || kind === 'report' ? 'bill' : kind);
 
 /** Counters kept per India day (usage/YYYY-MM-DD) and per month (usage/YYYY-MM). */
 export interface UsageCounts {
@@ -46,7 +47,7 @@ export function usageOf(d: Record<string, unknown> | undefined): UsageCounts {
   return { bill: n('bill'), pickup: n('pickup'), reminder: n('reminder'), chat: n('chat'), reply: n('reply') };
 }
 
-/** Bills, balance reminders (counted as bills) and glasses-ready messages share the daily limit. */
+/** Bills, balance reminders and eye reports (both counted as bills) and glasses-ready messages share the daily limit. */
 export const dailyUsed = (u: UsageCounts): number => u.bill + u.pickup;
 
 /**
@@ -84,7 +85,7 @@ export function blockReason(p: ShopPlan | null, kind: Kind, day: UsageCounts, mo
   if (kind === 'chat') {
     return featureOn(p, 'chats') ? null : `Chats are not in the ${p.name} plan. Contact Optimize to upgrade.`;
   }
-  if (kind === 'bill' || kind === 'pickup' || kind === 'balance') {
+  if (kind === 'bill' || kind === 'report' || kind === 'pickup' || kind === 'balance') {
     if (p.msgsPerDay !== null && dailyUsed(day) >= p.msgsPerDay) {
       return `Today's ${p.msgsPerDay} WhatsApp messages are used up. More can be sent tomorrow, or contact Optimize for a top-up.`;
     }

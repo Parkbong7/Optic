@@ -10,7 +10,7 @@
 // cart stays in this browser.
 
 import { useSyncExternalStore } from 'react';
-import { balanceMsgType, balanceText, billedTo, deleteBlock, remindedToday } from '../lib/domain';
+import { balanceMsgType, balanceText, billedTo, deleteBlock, latestExam, remindedToday } from '../lib/domain';
 import { balance, calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, splitPays, stockAt } from '../lib/billing';
 import { logoDataUrl, pictureDataUrl } from '../lib/image';
 import { addDays, digits, fmtDate, today } from '../lib/format';
@@ -867,6 +867,19 @@ export function prepareBillSend() {
   void Promise.all([import('../lib/invoicePdf'), import('../lib/image')]).catch(() => undefined);
 }
 
+/**
+ * Loads the PDF code while the app is idle. After an update the site no longer has the files of the version
+ * that is open, so code not loaded by then cannot be fetched and bills could not be downloaded or sent.
+ */
+export const preloadPdfs = () =>
+  Promise.all([import('../lib/invoicePdf'), import('../lib/eyeReport'), import('../lib/eyeReportPdf'), import('../lib/reportPdf'), import('../lib/image')]);
+
+/** A message when part of the app itself could not be loaded (each browser words it differently), or null for other errors. */
+export const loadError = (e: unknown): string | null =>
+  /dynamically imported module|importing a module script failed|unable to preload/i.test(String(e))
+    ? 'Part of the app could not be loaded. Check the internet, then close the app fully, open it again and try once more.'
+    : null;
+
 async function billPdf(inv: Invoice): Promise<Uint8Array> {
   const [{ invoicePdf }, { logoJpeg }] = await Promise.all([import('../lib/invoicePdf'), import('../lib/image')]);
   return invoicePdf(inv, state.company, billedTo(state, inv), state.orders, await logoJpeg(state.company.logo));
@@ -881,17 +894,47 @@ function savePdf(bytes: Uint8Array, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/** The eye report of the customer's last checkup as a PDF, or null when there is no checkup. */
+async function eyeReport(custId: string): Promise<{ bytes: Uint8Array; name: string } | null> {
+  const [{ eyeReportView }, { eyeReportPdf }, { logoJpeg }] = await Promise.all([import('../lib/eyeReport'), import('../lib/eyeReportPdf'), import('../lib/image')]);
+  const v = eyeReportView(state, custId);
+  return v && { bytes: eyeReportPdf(v, state.company, await logoJpeg(state.company.logo)), name: v.fileName };
+}
+
 /** Saves the customer's eye report (last checkup) as a PDF file on this device. Returns an error message, or null. */
 export async function downloadEyeReport(custId: string): Promise<string | null> {
   try {
-    const [{ eyeReportView }, { eyeReportPdf }, { logoJpeg }] = await Promise.all([import('../lib/eyeReport'), import('../lib/eyeReportPdf'), import('../lib/image')]);
-    const v = eyeReportView(state, custId);
-    if (!v) return 'No checkup yet.';
-    savePdf(eyeReportPdf(v, state.company, await logoJpeg(state.company.logo)), v.fileName);
+    const r = await eyeReport(custId);
+    if (!r) return 'No checkup yet.';
+    savePdf(r.bytes, r.name);
     return null;
-  } catch {
-    return 'The PDF could not be made. Try again.';
+  } catch (e) {
+    return loadError(e) ?? 'The PDF could not be made. Try again.';
   }
+}
+
+/** Sends the customer's eye report (last checkup) on WhatsApp. Demo: only logged. Returns a message for the screen. */
+export async function sendEyeReport(custId: string): Promise<string> {
+  const exam = latestExam(state, custId);
+  if (!exam) return 'No checkup yet.';
+  if (liveModule) {
+    const m = await liveModule;
+    try {
+      const pdf = await eyeReport(custId);
+      if (!pdf) return 'No checkup yet.';
+      const r = await m.sendEyeReport(custId, exam.id, pdf.bytes);
+      if (r.result === 'sent') return 'Eye report sent on WhatsApp.';
+      if (r.noTemplate) return `Not sent: the "${state.wa.reportTemplate}" template is not approved in WhatsApp Manager yet.`;
+      return 'WhatsApp did not accept the eye report. See the message log.';
+    } catch (e) {
+      return loadError(e) ?? m.errorText(e);
+    }
+  }
+  commit((d) => d.msgs.push({ id: nid(d, 'm'), cust: custId, date: today(), type: 'Eye report', status: 'Queued' }), {
+    action: 'Eye report queued for WhatsApp',
+    record: state.customers.find((c) => c.id === custId)?.name ?? '',
+  });
+  return 'Added to the WhatsApp queue (demo, nothing is sent).';
 }
 
 /** Saves a report as a PDF file on this device, in the bill's design. Returns an error message, or null. */
@@ -900,8 +943,8 @@ export async function downloadReportPdf(report: Omit<ReportPdfInput, 'printed' |
     const [{ reportPdf }, { logoJpeg }] = await Promise.all([import('../lib/reportPdf'), import('../lib/image')]);
     savePdf(reportPdf({ ...report, printed: fmtDate(today()), by: currentUser(state)?.name ?? '' }, state.company, await logoJpeg(state.company.logo)), fileName);
     return null;
-  } catch {
-    return 'The PDF could not be made. Try again.';
+  } catch (e) {
+    return loadError(e) ?? 'The PDF could not be made. Try again.';
   }
 }
 
@@ -912,8 +955,8 @@ export async function downloadInvoicePdf(invoiceId: string): Promise<string | nu
   try {
     savePdf(await billPdf(inv), `${inv.no.replace(/[^\w-]+/g, '-')}.pdf`);
     return null;
-  } catch {
-    return 'The PDF could not be made. Try again.';
+  } catch (e) {
+    return loadError(e) ?? 'The PDF could not be made. Try again.';
   }
 }
 
@@ -927,7 +970,7 @@ export async function queueInvoiceMessage(invoiceId: string): Promise<string> {
       const result = await m.sendBill(invoiceId, await billPdf(inv));
       return result === 'sent' ? 'Bill sent on WhatsApp.' : 'WhatsApp did not accept the bill. See the message log.';
     } catch (e) {
-      return m.errorText(e);
+      return loadError(e) ?? m.errorText(e);
     }
   }
   commit(

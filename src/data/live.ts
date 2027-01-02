@@ -167,7 +167,7 @@ let stopData: () => void = () => undefined;
 // every 10 minutes keeps the ones used at the counter running, and so does coming back to the app. The request carries no data and
 // does nothing on the server (it is refused before any code of ours runs); it only starts the
 // function. Free for a shop: a few thousand calls a month against Google's 2 million free.
-const WARM = ['createInvoice', 'createLensOrder', 'collectPayment', 'stockMove', 'sendBill'];
+const WARM = ['createInvoice', 'createLensOrder', 'collectPayment', 'stockMove', 'sendBill', 'sendEyeReport'];
 let warmTimer = 0;
 let warmedAt = 0;
 function wake(names: string[]) {
@@ -436,12 +436,19 @@ export const retryMessage = (messageId: string) => call('retryMessage')({ messag
 export const sendReply = async (customerId: string, text: string, reqId: string) =>
   (await call<unknown, { result: 'sent' | 'failed' | 'exists'; error?: string }>('sendReply')({ customerId, text, requestId: reqId })).data;
 
-/** Sends the bill on WhatsApp. The PDF goes with the call; the server keeps a copy in Storage. */
-export async function sendBill(invoiceId: string, pdf: Uint8Array): Promise<string> {
+function base64(pdf: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < pdf.length; i += 0x8000) bin += String.fromCharCode(...pdf.subarray(i, i + 0x8000));
-  return (await call<unknown, { result: string }>('sendBill')({ invoiceId, pdf: btoa(bin) })).data.result;
+  return btoa(bin);
 }
+
+/** Sends the bill on WhatsApp. The PDF goes with the call; the server keeps a copy in Storage. */
+export const sendBill = async (invoiceId: string, pdf: Uint8Array): Promise<string> =>
+  (await call<unknown, { result: string }>('sendBill')({ invoiceId, pdf: base64(pdf) })).data.result;
+
+/** Sends the eye report of a checkup on WhatsApp. The PDF goes with the call; no copy is kept. */
+export const sendEyeReport = async (customerId: string, examId: string, pdf: Uint8Array) =>
+  (await call<unknown, { result: string; noTemplate?: boolean }>('sendEyeReport')({ customerId, examId, pdf: base64(pdf) })).data;
 
 /** Reminds the customer of the balance on a bill. 'exists' = already reminded today. */
 export const sendBalanceReminder = async (invoiceId: string) =>
@@ -468,7 +475,7 @@ function whenReady(): Promise<void> {
 const perms = (p: Record<string, number> | undefined) =>
   Object.fromEntries(MODULE_KEYS.map((k) => [k, (p?.[k] ?? 0) as Level])) as Role['perms'];
 
-const WA_KEYS = ['on', 'months', 'time', 'phoneId', 'template', 'pickupTemplate', 'billTemplate', 'balanceTemplate', 'lang', 'text', 'ready', 'autoBill', 'autoBalance', 'reminderImage'] as const;
+const WA_KEYS = ['on', 'months', 'time', 'phoneId', 'template', 'pickupTemplate', 'billTemplate', 'balanceTemplate', 'reportTemplate', 'lang', 'text', 'ready', 'autoBill', 'autoBalance', 'reminderImage'] as const;
 
 export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'masters'>): void {
   hooks = h;

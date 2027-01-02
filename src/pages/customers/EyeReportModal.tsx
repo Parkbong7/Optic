@@ -1,11 +1,12 @@
-// The customer's eye report on screen (last checkup), with print (A4 or thermal) and PDF download.
+// The customer's eye report on screen (last checkup), with print (A4 or thermal), PDF download and sending on WhatsApp.
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EyeReportA4, EyeReportSlip } from '../../components/EyeReportDocument';
 import { AsyncButton, Button, Chips, TextButton } from '../../components/ui/primitives';
 import { Modal, useToast } from '../../components/ui/forms';
-import { downloadEyeReport, useDb } from '../../data/store';
+import { downloadEyeReport, sendEyeReport, useDb } from '../../data/store';
+import { useAccess } from '../../hooks/useAccess';
 import { usePhone } from '../../hooks/useMedia';
 import { eyeReportView } from '../../lib/eyeReport';
 
@@ -13,6 +14,7 @@ type Layout = 'A4' | 'Thermal';
 
 export function EyeReportModal({ open, onClose, customerId }: { open: boolean; onClose: () => void; customerId: string }) {
   const s = useDb();
+  const { can } = useAccess();
   const phone = usePhone();
   const toast = useToast();
   const [layout, setLayout] = useState<Layout>('A4');
@@ -24,6 +26,7 @@ export function EyeReportModal({ open, onClose, customerId }: { open: boolean; o
   const v = open ? eyeReportView(s, customerId) : null;
   if (!v) return <Modal open={false} onClose={onClose} title="Eye report">{null}</Modal>;
 
+  const canSend = can('customers', 2) && s.customers.find((c) => c.id === customerId)?.optIn;
   const fit = phone && layout === 'A4' && !actual;
   const doc = layout === 'Thermal' ? <EyeReportSlip v={v} company={s.company} /> : <EyeReportA4 v={v} company={s.company} />;
 
@@ -43,6 +46,11 @@ export function EyeReportModal({ open, onClose, customerId }: { open: boolean; o
                 <TextButton className="ml-auto text-sm" onClick={() => setActual((x) => !x)}>{actual ? 'Fit to screen' : 'Full size'}</TextButton>
               )}
             </div>
+            {canSend && (
+              <AsyncButton icon="wa" busyText="Sending…" onClick={() => sendEyeReport(customerId).then((msg) => toast.show(msg))}>
+                Send on WhatsApp
+              </AsyncButton>
+            )}
             <AsyncButton busyText="Preparing…" onClick={() => downloadEyeReport(customerId).then((err) => err && toast.show(err))}>Download PDF</AsyncButton>
             <Button variant="primary" onClick={() => window.print()}>Print</Button>
           </>

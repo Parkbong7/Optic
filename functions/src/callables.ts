@@ -69,11 +69,11 @@ export const retryMessage = onCall(opts, async (req) => {
  * function keeps a copy in Storage at bills/{invoiceId}.pdf, uploads it to Meta and sends the bill template
  * with the PDF attached. A bill can be sent again; each send is its own log entry.
  */
-/** The bill PDF sent with the call, as base64. At most 2 MB, and it must be a PDF. */
-export function pdfBytes(b64: string): Buffer {
-  if (b64.length > 2.8 * 1024 * 1024) throw new HttpsError('invalid-argument', 'The bill PDF is too large.');
+/** A PDF sent with the call, as base64. At most 2 MB, and it must be a PDF. */
+export function pdfBytes(b64: string, what = 'bill'): Buffer {
+  if (b64.length > 2.8 * 1024 * 1024) throw new HttpsError('invalid-argument', `The ${what} PDF is too large.`);
   const bytes = Buffer.from(b64, 'base64');
-  if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') throw new HttpsError('invalid-argument', 'The bill PDF could not be read. Try again.');
+  if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') throw new HttpsError('invalid-argument', `The ${what} PDF could not be read. Try again.`);
   return bytes;
 }
 

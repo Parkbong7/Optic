@@ -11,8 +11,8 @@ import { messageText } from './templates.js';
 import { countUsage, shopPlan, usageIn } from './plan.js';
 import { blockReason, stopReason, usageKey } from './planRules.js';
 
-/** balance: money still due on a bill; reply: a message the customer wrote; chat: a typed answer from the shop. */
-export type MsgKind = 'reminder' | 'pickup' | 'bill' | 'balance' | 'reply' | 'chat';
+/** balance: money still due on a bill; report: the eye report PDF; reply: a message the customer wrote; chat: a typed answer from the shop. */
+export type MsgKind = 'reminder' | 'pickup' | 'bill' | 'report' | 'balance' | 'reply' | 'chat';
 
 export interface MessageDoc {
   cust: string;

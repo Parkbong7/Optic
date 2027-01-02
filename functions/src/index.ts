@@ -17,3 +17,4 @@ export { dailyReminders } from './reminders.js';
 export { whatsappWebhook } from './webhook.js';
 export { onEyeExamCreated, onCustomerWritten, onLensOrderReady } from './triggers.js';
 export { runRemindersNow, sendReminderNow, retryMessage, sendBill, sendBalanceReminder, sendReply } from './callables.js';
+export { sendEyeReport } from './eyeReport.js';

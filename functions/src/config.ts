@@ -80,6 +80,7 @@ export interface WaSettings {
   pickupTemplate: string;
   billTemplate: string;
   balanceTemplate: string;
+  reportTemplate: string;
   /** Template language code exactly as approved in Meta, e.g. en or en_US. */
   lang: string;
   /** Send the pickup message when a lens order becomes Ready. */
@@ -101,6 +102,7 @@ export const WA_DEFAULTS: WaSettings = {
   pickupTemplate: 'glasses_ready',
   billTemplate: 'bill_copy',
   balanceTemplate: 'balance_reminder',
+  reportTemplate: 'eye_report',
   lang: 'en',
   ready: true,
 };

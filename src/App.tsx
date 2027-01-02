@@ -9,7 +9,7 @@ import { Loading } from './components/ui/Glasses';
 import { loadTrendChart } from './components/charts/Charts';
 import { Button } from './components/ui/primitives';
 import { useAccess } from './hooks/useAccess';
-import { currentUser, onDataError, sessionStatus, useDb } from './data/store';
+import { currentUser, onDataError, preloadPdfs, sessionStatus, useDb } from './data/store';
 import { firstAllowed } from './lib/permissions';
 import { MODULE_FEATURE, featureOn } from './lib/plan';
 import { PlanLocked } from './components/PlanNotice';
@@ -44,7 +44,7 @@ const SettingsPage = screen(() => import('./pages/settings/SettingsPage'), 'Sett
  */
 export function preloadScreens(): void {
   if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
-  const queue = [...screenLoaders, loadTrendChart];
+  const queue = [...screenLoaders, preloadPdfs, loadTrendChart];
   const next = () => {
     const load = queue.shift();
     // A failed fetch is not reported here: the screen is fetched again when it is opened.

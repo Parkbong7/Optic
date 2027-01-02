@@ -78,6 +78,8 @@ export interface WaSettings {
   billTemplate: string;
   /** Approved Meta template for a balance still due on a bill. */
   balanceTemplate: string;
+  /** Approved Meta template, with a document header, for the eye report. */
+  reportTemplate: string;
   /** Template language code exactly as approved in Meta, e.g. en or en_US. */
   lang: string;
   text: string;

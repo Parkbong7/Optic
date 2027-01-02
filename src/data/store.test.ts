@@ -93,3 +93,13 @@ describe('deleting a customer', () => {
     expect(customerName(after, '')).toBe('Walk-in customer');
   });
 });
+
+describe('eye report on WhatsApp', () => {
+  it('is logged for a customer with a checkup, and refused without one', async () => {
+    const s = store.getState();
+    const c = s.customers.find((x) => s.exams.some((e) => e.cust === x.id))!;
+    expect(await store.sendEyeReport(c.id)).toContain('WhatsApp queue');
+    expect(store.getState().msgs.at(-1)).toMatchObject({ cust: c.id, type: 'Eye report' });
+    expect(await store.sendEyeReport('nobody')).toBe('No checkup yet.');
+  });
+});

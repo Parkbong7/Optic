@@ -274,6 +274,7 @@ const waSchema = z.object({
   pickupTemplate: z.string().min(1, 'Enter the approved template name.'),
   billTemplate: z.string().min(1, 'Enter the approved template name.'),
   balanceTemplate: z.string().min(1, 'Enter the approved template name.'),
+  reportTemplate: z.string().min(1, 'Enter the approved template name.'),
   lang: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, 'Use the code shown in Meta, such as en or en_US.'),
   text: z.string().min(1, 'Enter the message text.'),
   ready: z.boolean(),
@@ -289,7 +290,7 @@ function WhatsAppTab() {
   const edit = can('setup', 2);
   const { register, handleSubmit, formState: { errors } } = useForm<WaValues>({
     resolver: zodResolver(waSchema),
-    defaultValues: { months: String(s.wa.months), time: s.wa.time, phoneId: s.wa.phoneId, template: s.wa.template, pickupTemplate: s.wa.pickupTemplate, billTemplate: s.wa.billTemplate, balanceTemplate: s.wa.balanceTemplate, lang: s.wa.lang, text: s.wa.text, ready: s.wa.ready, autoBill: s.wa.autoBill !== false, autoBalance: s.wa.autoBalance === true },
+    defaultValues: { months: String(s.wa.months), time: s.wa.time, phoneId: s.wa.phoneId, template: s.wa.template, pickupTemplate: s.wa.pickupTemplate, billTemplate: s.wa.billTemplate, balanceTemplate: s.wa.balanceTemplate, reportTemplate: s.wa.reportTemplate, lang: s.wa.lang, text: s.wa.text, ready: s.wa.ready, autoBill: s.wa.autoBill !== false, autoBalance: s.wa.autoBalance === true },
   });
   const [picBusy, setPicBusy] = useState(false);
   const [picError, setPicError] = useState('');
@@ -320,6 +321,7 @@ function WhatsAppTab() {
           <Field label="Glasses ready template name" error={errors.pickupTemplate?.message}><Input disabled={!edit} {...register('pickupTemplate')} /></Field>
           <Field label="Bill copy template name" error={errors.billTemplate?.message}><Input disabled={!edit} {...register('billTemplate')} /></Field>
           <Field label="Balance reminder template name" error={errors.balanceTemplate?.message}><Input disabled={!edit} {...register('balanceTemplate')} /></Field>
+          <Field label="Eye report template name" hint="Needs a document header in Meta." error={errors.reportTemplate?.message}><Input disabled={!edit} {...register('reportTemplate')} /></Field>
           <Field label="Reminder message text" error={errors.text?.message} className="sm:col-span-2"><Textarea className="min-h-[120px]" disabled={!edit} {...register('text')} /></Field>
           <p className="text-sm text-mute sm:col-span-2">
             {'{{1}}'} customer name, {'{{2}}'} shop name, {'{{3}}'} last checkup date, {'{{4}}'} shop phone. Meta must approve any change to the text. The access token is kept on the server, never on this screen.

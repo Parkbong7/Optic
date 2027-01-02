@@ -261,6 +261,23 @@ describe('balance reminder', () => {
   });
 });
 
+describe('eye report on WhatsApp', () => {
+  const send = fn('sendEyeReport');
+  const pdf = btoa('%PDF-1.4 test');
+
+  it('refuses another customer\'s checkup, a file that is not a PDF, and a customer who has not agreed', async () => {
+    for (const [e, cust] of [['ew1', 'w1'], ['ew3', 'w3']] as const) await setDoc(doc(fs(), `eyeExams/${e}`), { cust, date: '2026-07-08', R: { sph: -1 }, L: { sph: -1 } });
+    expect(await errCode(send({ customerId: 'w2', examId: 'ew1', pdf }))).toBe('functions/not-found');
+    expect(await errCode(send({ customerId: 'w1', examId: 'ew1', pdf: btoa('hello') }))).toBe('functions/invalid-argument');
+    expect(await errCode(send({ customerId: 'w3', examId: 'ew3', pdf }))).toBe('functions/failed-precondition');
+  });
+
+  it('gets as far as Meta for the right customer', async () => {
+    // The emulator has no real Meta token, so Meta refuses the PDF.
+    expect(await errCode(send({ customerId: 'w1', examId: 'ew1', pdf }))).toBe('functions/unavailable');
+  });
+});
+
 describe('deleting a customer', () => {
   const del = fn<{ ok: boolean }>('deleteCustomer');
   const cart = { gst: false, cust: 'd1', lines: [{ p: 'lens', qty: 1, price: 1000 }], disc: '', dt: '₹', mode: 'Cash', due: '' };

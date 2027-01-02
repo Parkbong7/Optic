@@ -26,6 +26,7 @@ describe('blockReason', () => {
 
   it('counts balance reminders as bill messages, in every plan', () => {
     expect(usageKey('balance')).toBe('bill');
+    expect(usageKey('report')).toBe('bill');
     expect(usageKey('reminder')).toBe('reminder');
     expect(blockReason(basic, 'balance', used({ bill: 99 }), NO_USAGE)).toBeNull();
     expect(blockReason(basic, 'balance', used({ bill: 60, pickup: 40 }), NO_USAGE)).toMatch(/100 WhatsApp messages are used up/);

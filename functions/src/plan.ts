@@ -39,7 +39,7 @@ export async function countUsageNow(kind: keyof UsageCounts, date: string) {
  * For buttons: stops early with a clear message when the plan would refuse the message,
  * before any work such as uploading a PDF. The send itself checks again in a transaction.
  */
-export async function assertCanSend(kind: 'reminder' | 'pickup' | 'bill' | 'balance' | 'chat') {
+export async function assertCanSend(kind: 'reminder' | 'pickup' | 'bill' | 'report' | 'balance' | 'chat') {
   const plan = await shopPlan();
   if (!plan) return;
   const date = istParts(new Date()).date;

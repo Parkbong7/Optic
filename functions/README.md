@@ -82,6 +82,7 @@ where they are missing. If the provider gives the shop another address, change i
 | `onCustomerWritten` | Firestore trigger | Keeps `waPhone` (e.g. `919000055501`) so a STOP reply finds the customer. |
 | `onLensOrderReady` | Firestore trigger | Sends the "glasses ready" message once when an order becomes Ready. |
 | `runRemindersNow`, `sendReminderNow`, `retryMessage`, `sendBill` | Callable | The buttons on the WhatsApp page and the bill. Each checks the caller's role. |
+| `sendEyeReport` | Callable | Sends the eye report PDF of a checkup to that customer. Needs edit rights on Customers. No copy is kept in Storage. Counts as a bill message in the plan. |
 | `sendBalanceReminder` | Callable | Reminds a customer of the balance on a bill. At most once per bill per day. With `autoBalance` on, `dailyReminders` also sends one 3 days after the bill and every 3 days until it is paid, using at most half the plan's daily limit. Counts as a bill message in the plan. |
 | `sendReply` | Callable | The reply box in WhatsApp, Chats. Sends typed text only within 24 hours of the customer's last message (WhatsApp's rule); never retried by itself. |
 
@@ -112,6 +113,12 @@ Samples: `Priya`, `Progressive lenses`, `Clear View Opticals`, `+91 90000 55500`
 > Hello {{1}}, here is your bill {{2}} for {{3}} from {{4}}. Thank you for your visit.
 
 Samples: `Priya`, `GST-0012`, `Rs. 2,400`, `Clear View Opticals`
+
+**`eye_report`**, category Utility, header type **Document**:
+
+> Hello {{1}}, here is your eye report from your checkup on {{2}} at {{3}}. Call {{4}} if you have any questions.
+
+Samples: `Priya`, `8 Jul 2026`, `Clear View Opticals`, `+91 90000 55500`
 
 **`balance_reminder`**, category Utility:
 
@@ -159,7 +166,7 @@ Optional: set `ENFORCE_APP_CHECK=true` in `functions/.env` once App Check is on 
 
 ## Firestore fields the functions read
 
-- `settings/whatsapp`: `on, months, time, phoneId, template, pickupTemplate, billTemplate, balanceTemplate, lang, ready, autoBalance`
+- `settings/whatsapp`: `on, months, time, phoneId, template, pickupTemplate, billTemplate, balanceTemplate, reportTemplate, lang, ready, autoBalance`
 - `settings/company`: `name, phone`
 - `customers/{id}`: `name, phone, optIn` (written by the app); `lastCheckup, nextCheckup, waPhone` (written by triggers)
 - `eyeExams/{id}`: `cust, date` · `appointments/{id}`: `cust, date, status` · `lensOrders/{id}`: `cust, item, status`
