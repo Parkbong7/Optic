@@ -78,12 +78,16 @@ export interface WaSettings {
   billTemplate: string;
   /** Approved Meta template for a balance still due on a bill. */
   balanceTemplate: string;
+  /** Approved Meta template, with a document header, for the eye report. */
+  reportTemplate: string;
   /** Template language code exactly as approved in Meta, e.g. en or en_US. */
   lang: string;
   text: string;
   ready: boolean;
   /** Send the bill on WhatsApp by itself when it is saved (customer agreed to WhatsApp). Missing = on. */
   autoBill?: boolean;
+  /** Picture for a checkup template with an image header, as a JPG data URL. Missing or empty = none. */
+  reminderImage?: string;
   /** Remind customers of a balance every 3 days until the bill is paid. Missing = off. */
   autoBalance?: boolean;
 }
@@ -269,6 +273,13 @@ export interface InvoiceLine {
   tax: number;
 }
 
+/** Kept on the bills and lens orders of a customer who was deleted. */
+export interface Buyer {
+  name: string;
+  phone: string;
+  city: string;
+}
+
 export interface Invoice {
   id: string;
   no: string;
@@ -286,6 +297,7 @@ export interface Invoice {
   pays: Pay[];
   cancelled: boolean;
   why?: string;
+  buyer?: Buyer;
 }
 
 export type OrderStatus = 'Ordered' | 'In lab' | 'Fitting' | 'Ready' | 'Delivered';
@@ -301,6 +313,7 @@ export interface LensOrder {
   due: string;
   lab: string;
   inv: string;
+  buyer?: Buyer;
 }
 
 export type ExpenseStatus = 'Paid' | 'Due';

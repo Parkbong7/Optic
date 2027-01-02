@@ -29,6 +29,15 @@ describe('India time', () => {
     expect(shouldRunToday('10:15', '10:00', '2027-01-08', '2027-01-08')).toBe(false);
   });
 
+  it('runs again only when the send time is moved to after today\'s run', () => {
+    const run = (now: string, send: string, last: string) => shouldRunToday(now, send, '2027-01-08', '2027-01-08', last);
+    expect(run('10:15', '10:00', '10:00')).toBe(false);
+    expect(run('14:15', '14:20', '10:00')).toBe(false); // not yet
+    expect(run('14:30', '14:20', '10:00')).toBe(true);
+    expect(run('14:45', '14:20', '14:30')).toBe(false); // done
+    expect(run('14:45', '09:00', '10:00')).toBe(false); // moved earlier
+  });
+
   it('clamps month ends like the frontend', () => {
     expect(addMonths('2026-08-31', 6)).toBe('2027-02-28');
     expect(addMonths('2026-07-08', 6)).toBe('2027-01-08');

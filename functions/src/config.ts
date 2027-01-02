@@ -80,12 +80,15 @@ export interface WaSettings {
   pickupTemplate: string;
   billTemplate: string;
   balanceTemplate: string;
+  reportTemplate: string;
   /** Template language code exactly as approved in Meta, e.g. en or en_US. */
   lang: string;
   /** Send the pickup message when a lens order becomes Ready. */
   ready: boolean;
   /** Remind customers of a balance every 3 days until the bill is paid. Missing = off. */
   autoBalance?: boolean;
+  /** Picture for a checkup template with an image header, as a JPG data URL. Missing or empty = the template has none. */
+  reminderImage?: string;
   /** Set by the reminder job; the date of the last daily run. */
   lastRunDate?: string | null;
 }
@@ -99,6 +102,7 @@ export const WA_DEFAULTS: WaSettings = {
   pickupTemplate: 'glasses_ready',
   billTemplate: 'bill_copy',
   balanceTemplate: 'balance_reminder',
+  reportTemplate: 'eye_report',
   lang: 'en',
   ready: true,
 };

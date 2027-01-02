@@ -30,6 +30,35 @@ export async function logoDataUrl(file: File): Promise<string> {
   }
 }
 
+/** Longest reminder picture kept: it sits in the WhatsApp settings record, which every device loads. */
+const MAX_PICTURE = 400_000;
+
+/** Makes a picture small enough for the settings and returns it as a JPG data URL, the format WhatsApp takes. Throws if it is not readable. */
+export async function pictureDataUrl(file: File): Promise<string> {
+  const src = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    for (const [side, quality] of [[1200, 0.85], [1000, 0.75], [800, 0.7], [600, 0.6]] as const) {
+      const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * k));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const url = canvas.toDataURL('image/jpeg', quality);
+      if (url.length <= MAX_PICTURE) return url;
+    }
+    throw new Error('Picture too large');
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+}
+
 /** The logo as a JPG on white, for a PDF. Null when there is none or it cannot be read: the bill then goes without it. */
 export async function logoJpeg(url: string): Promise<{ bytes: Uint8Array; width: number; height: number } | null> {
   if (!url) return null;

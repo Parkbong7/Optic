@@ -1,5 +1,7 @@
-// Inventory (PDF p.2, p.5–6): stock, cost, price, minimum level, expiry, stock in and damage, recommended
+// Inventory (PDF p.2, p.5–6): stock, price, minimum level, stock in and damage, recommended
 // groups, suppliers and a movement log. Quantity changes only through stock moves (PDF p.5).
+// The shop works with selling prices only: cost and expiry date are not shown or asked for, and
+// ones saved earlier are kept.
 
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -11,7 +13,7 @@ import { addStock, saveProduct, saveSupplier, useDb } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
 import { stockAt } from '../../lib/billing';
 import { goods, stockStatus } from '../../lib/domain';
-import { addDays, fmtDate, inr, today } from '../../lib/format';
+import { fmtDate, inr } from '../../lib/format';
 import { sumBy } from '../../lib/util';
 import type { Product, Category } from '../../types';
 
@@ -20,10 +22,10 @@ export const RECOMMENDED: [string, string][] = [
   ['Single vision lenses', 'Uncoated, anti-glare and blue-cut lenses'],
   ['Bifocal lenses', 'Kryptok and D-bifocal lenses'],
   ['Progressive lenses', 'Standard and premium corridor lenses'],
-  ['Contact lenses', 'Daily, monthly, toric and coloured; track batch and expiry'],
+  ['Contact lenses', 'Daily, monthly, toric and coloured'],
   ['Sunglasses', 'Polarised and UV400; charged at a different GST rate'],
   ['Reading glasses', 'Ready power from +1.00 to +3.00'],
-  ['Lens care', 'Contact lens solution, lens spray; track expiry'],
+  ['Lens care', 'Contact lens solution, lens spray'],
   ['Accessories', 'Cases, cloths, chains and sports bands'],
   ['Repair parts', 'Nose pads, screws, temple tips and hinges'],
   ['Services', 'Eye testing, fitting and repair charges'],
@@ -43,12 +45,10 @@ export function InventoryPage() {
   const [stockFor, setStockFor] = useState<Product | null>(null);
   const [supplierOpen, setSupplierOpen] = useState(false);
 
-  const T = today();
   const st = useMemo(() => stockAt(s.moves), [s.moves]);
   const G = goods(s);
-  const value = sumBy(G, (p) => (st[p.id] ?? 0) * p.cost);
+  const value = sumBy(G, (p) => (st[p.id] ?? 0) * p.price);
   const count = (x: string) => G.filter((p) => stockStatus(p, st[p.id] ?? 0) === x).length;
-  const expiring = G.filter((p) => p.expiry && p.expiry <= addDays(T, 90));
 
   const rows = G.filter(
     (p) => (cat === 'All' || p.cat === cat) && `${p.name} ${p.sku} ${p.brand}`.toLowerCase().includes(q.trim().toLowerCase()),
@@ -63,10 +63,9 @@ export function InventoryPage() {
       />
       <KpiStrip
         items={[
-          { label: 'Stock value at cost', value: inr(value) },
+          { label: 'Stock value at selling price', value: inr(value) },
           { label: 'Low stock', value: count('Low stock'), note: 'at or below the minimum' },
           { label: 'Out of stock', value: count('Out of stock') },
-          { label: 'Expiring in 90 days', value: expiring.length, note: 'lenses and solutions' },
         ]}
       />
       <Tabs value={tab} options={TABS} onChange={setTab} label="Inventory sections" />
@@ -86,11 +85,10 @@ export function InventoryPage() {
             <Table
               key={`${cat}|${q}`}
               phoneCols={3}
-              heads={['Item', { label: 'Category', phone: 'sub' }, 'Status', { label: 'In stock', right: true }, { label: 'Cost', right: true }, { label: 'Price', right: true, phone: 'end' }, 'GST', 'Expiry', '']}
+              heads={['Item', { label: 'Category', phone: 'sub' }, 'Status', { label: 'In stock', right: true }, { label: 'Price', right: true, phone: 'end' }, 'GST', '']}
               rows={rows.map((p) => {
                 const n = st[p.id] ?? 0;
                 const s2 = stockStatus(p, n);
-                const soon = p.expiry && p.expiry <= addDays(T, 90);
                 return [
                   <>
                     <b>{p.name}</b>
@@ -107,18 +105,8 @@ export function InventoryPage() {
                   <span className="num">
                     <b>{n}</b> <span className="text-[13px] text-mute">/ min {p.min}</span>
                   </span>,
-                  <span className="num">{inr(p.cost)}</span>,
                   <span className="num">{inr(p.price)}</span>,
                   `${p.gst}%`,
-                  p.expiry ? (
-                    soon ? (
-                      <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${p.expiry <= T ? 'bg-badb text-bad' : 'bg-warnb text-warn'}`}>{fmtDate(p.expiry)}</span>
-                    ) : (
-                      fmtDate(p.expiry)
-                    )
-                  ) : (
-                    ''
-                  ),
                   can('inventory', 2) ? (
                     <div className="flex flex-nowrap gap-2 max-sm:[&>*]:flex-1">
                       <Button small onClick={() => setStockFor(p)}>Add stock</Button>
@@ -206,13 +194,11 @@ const productSchema = z.object({
   name: z.string().trim().min(1, 'Enter an item name.'),
   cat: z.string().min(1),
   brand: z.string(),
-  cost: z.string().refine((v) => v !== '' && Number(v) >= 0, 'Enter a cost, 0 or more.'),
   price: z.string().refine((v) => v !== '' && Number(v) >= 0, 'Enter a selling price, 0 or more.'),
   hsn: z.string(),
   gst: z.enum(['0', '5', '18', '40']),
   min: z.string().refine((v) => v !== '' && Number(v) >= 0, 'Enter a minimum stock, 0 or more.'),
   opening: z.string().refine((v) => v === '' || Number(v) >= 0, 'Opening stock cannot be negative.'),
-  expiry: z.string(),
 });
 type ProductValues = z.infer<typeof productSchema>;
 
@@ -231,13 +217,11 @@ function ProductFormModal({ open, product, defaultCat, onClose }: {
     name: product?.name ?? '',
     cat: base?.name ?? '',
     brand: product?.brand ?? '',
-    cost: String(product?.cost ?? ''),
     price: String(product?.price ?? ''),
     hsn: product?.hsn ?? base?.hsn ?? '',
     gst: String(product?.gst ?? base?.gst ?? 5) as ProductValues['gst'],
     min: String(product?.min ?? 5),
     opening: '0',
-    expiry: product?.expiry ?? '',
   };
   const { register, handleSubmit, reset, setValue, formState: { errors } } = useForm<ProductValues>({
     resolver: zodResolver(productSchema),
@@ -257,12 +241,12 @@ function ProductFormModal({ open, product, defaultCat, onClose }: {
         name: v.name,
         cat: v.cat,
         brand: v.brand,
-        cost: Number(v.cost),
+        cost: product?.cost ?? 0,
         price: Number(v.price),
         hsn: v.hsn,
         gst: Number(v.gst),
         min: Number(v.min),
-        expiry: v.expiry,
+        expiry: product?.expiry ?? '',
         opening: Number(v.opening) || 0,
       },
       product?.id,
@@ -309,7 +293,6 @@ function ProductFormModal({ open, product, defaultCat, onClose }: {
             ))}
           </Select>
         </Field>
-        <Field label="Cost price (₹)" error={errors.cost?.message}><Input type="number" min={0} step="0.01" {...register('cost')} /></Field>
         <Field label="Selling price before GST (₹)" error={errors.price?.message}><Input type="number" min={0} step="0.01" {...register('price')} /></Field>
         <Field label="HSN or SAC code"><Input {...register('hsn')} /></Field>
         <Field label="GST %">
@@ -323,7 +306,6 @@ function ProductFormModal({ open, product, defaultCat, onClose }: {
         {!product && (
           <Field label="Opening stock" error={errors.opening?.message}><Input type="number" min={0} {...register('opening')} /></Field>
         )}
-        <Field label="Expiry date"><Input type="date" {...register('expiry')} /></Field>
       </FieldGrid>
     </FormModal>
   );
@@ -334,7 +316,6 @@ function ProductFormModal({ open, product, defaultCat, onClose }: {
 const stockSchema = z.object({
   type: z.enum(['Purchase', 'Damage', 'Count']),
   qty: z.string().refine((v) => Number.isInteger(Number(v)) && Number(v) >= 1, 'Enter a whole number, 1 or more.'),
-  cost: z.string().refine((v) => v === '' || Number(v) >= 0, 'Cost cannot be negative.'),
   sup: z.string(),
   ref: z.string(),
 });
@@ -346,11 +327,11 @@ function StockInModal({ product, onClose }: { product: Product | null; onClose: 
   const [serverError, setServerError] = useState<string | null>(null);
   const { register, handleSubmit, reset, formState: { errors } } = useForm<StockValues>({
     resolver: zodResolver(stockSchema),
-    defaultValues: { type: 'Purchase', qty: '', cost: String(product?.cost ?? ''), sup: '', ref: '' },
+    defaultValues: { type: 'Purchase', qty: '', sup: '', ref: '' },
   });
   useEffect(() => {
     if (product) {
-      reset({ type: 'Purchase', qty: '', cost: String(product.cost), sup: '', ref: '' });
+      reset({ type: 'Purchase', qty: '', sup: '', ref: '' });
       setServerError(null);
     }
   }, [product?.id]);
@@ -360,11 +341,11 @@ function StockInModal({ product, onClose }: { product: Product | null; onClose: 
       onClose={onClose}
       title={`Stock for ${product?.name ?? ''}`}
       submitLabel="Update stock"
-      error={serverError ?? errors.qty?.message ?? errors.cost?.message ?? null}
+      error={serverError ?? errors.qty?.message ?? null}
       onSubmit={() =>
         handleSubmit(async (v) => {
           if (!product) return;
-          const err = await addStock(product.id, { type: v.type, qty: Number(v.qty), cost: Number(v.cost) || 0, sup: v.sup, ref: v.ref });
+          const err = await addStock(product.id, { type: v.type, qty: Number(v.qty), cost: product.cost, sup: v.sup, ref: v.ref });
           if (err) return setServerError(err);
           toast.show('Stock updated');
           onClose();
@@ -380,7 +361,6 @@ function StockInModal({ product, onClose }: { product: Product | null; onClose: 
           </Select>
         </Field>
         <Field label="Quantity" error={errors.qty?.message}><Input type="number" min={1} step={1} {...register('qty')} /></Field>
-        <Field label="Cost each (₹)" error={errors.cost?.message}><Input type="number" min={0} step="0.01" {...register('cost')} /></Field>
         <Field label="Supplier">
           <Select {...register('sup')}>
             <option value="">None</option>

@@ -1,6 +1,6 @@
 // Customer, checkup, reminder and stock rules. Reads the database state; never mutates it.
 
-import type { DbState, Exam, Invoice, Msg, Product, Stage } from '../types';
+import type { Buyer, Customer, DbState, Exam, Invoice, Msg, Product, Stage } from '../types';
 import { balance } from './billing';
 import { addMonths, fmtDate, inr, today } from './format';
 
@@ -75,7 +75,25 @@ export const stockStatus = (p: Product, qty: number): StockStatus =>
 export const goods = (s: DbState): Product[] => s.products.filter((p) => !p.service);
 
 export const findCustomer = (s: DbState, id: string) => s.customers.find((c) => c.id === id);
-export const customerName = (s: DbState, id: string): string => findCustomer(s, id)?.name ?? 'Walk-in customer';
+/** The customer's name. A deleted customer's name is read from their bills and lens orders. */
+export const customerName = (s: DbState, id: string): string => {
+  if (!id) return 'Walk-in customer';
+  const kept = (x: { cust: string; buyer?: Buyer }) => x.cust === id && !!x.buyer;
+  return findCustomer(s, id)?.name ?? (s.invoices.find(kept) ?? s.orders.find(kept))?.buyer?.name ?? 'Walk-in customer';
+};
+
+/** Who a bill is made out to: the customer, or the copy kept on the bill once they are deleted. */
+export const billedTo = (s: DbState, i: Invoice): Customer | Buyer | undefined => findCustomer(s, i.cust) ?? i.buyer;
+
+/** Why this customer cannot be deleted now, or null. The server checks the same (functions/src/customers.ts). */
+export function deleteBlock(s: DbState, custId: string): string | null {
+  const bills = s.invoices.filter((i) => i.cust === custId);
+  const owing = bills.find((i) => balance(i) > 0);
+  if (owing) return `Bill ${owing.no} still has a balance. Collect it or cancel the bill first.`;
+  const cancelled = new Set(bills.filter((i) => i.cancelled).map((i) => i.no));
+  if (s.orders.some((o) => o.cust === custId && o.status !== 'Delivered' && !cancelled.has(o.inv))) return 'A lens order is not delivered yet. Finish it first.';
+  return null;
+}
 
 /** The label of a bill's balance reminders in the message log. Same as the server (functions/src/callables.ts). */
 export const balanceMsgType = (i: Pick<Invoice, 'no'>): string => `Balance reminder ${i.no}`;

@@ -48,9 +48,12 @@ export function displayDate(s: string): string {
 /**
  * The scheduler fires every 15 minutes; the reminder run happens once a day, at the first
  * firing at or after the send time set in Settings (PDF p.1: the time is changeable).
+ * When the time is moved to later than today's run, it runs again then; nobody is reminded twice
+ * because each message has a fixed ID.
  */
-export function shouldRunToday(nowTime: string, sendTime: string, todayDate: string, lastRunDate: string | null): boolean {
-  return lastRunDate !== todayDate && nowTime >= sendTime;
+export function shouldRunToday(nowTime: string, sendTime: string, todayDate: string, lastRunDate: string | null, lastRunTime: string | null = null): boolean {
+  if (nowTime < sendTime) return false;
+  return lastRunDate !== todayDate || (lastRunTime !== null && lastRunTime < sendTime);
 }
 
 // ---------- phone numbers ----------

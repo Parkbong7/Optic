@@ -70,3 +70,36 @@ describe('split payment on a bill', () => {
     store.clearCart();
   });
 });
+
+describe('deleting a customer', () => {
+  it('is refused while a bill has a balance, and keeps bills with the name after it', async () => {
+    const { customerName, billedTo, deleteBlock } = await import('../lib/domain');
+    const { balance } = await import('../lib/billing');
+    const owing = store.getState().invoices.find((i) => i.cust && balance(i) > 0)!;
+    expect(await store.deleteCustomer(owing.cust)).toContain(owing.no);
+    expect(store.getState().customers.some((c) => c.id === owing.cust)).toBe(true);
+
+    const s = store.getState();
+    const c = s.customers.find((x) => !deleteBlock(s, x.id) && s.invoices.some((i) => i.cust === x.id) && s.exams.some((e) => e.cust === x.id))!;
+    const bills = s.invoices.filter((i) => i.cust === c.id).length;
+    expect(await store.deleteCustomer(c.id)).toBeNull();
+    const after = store.getState();
+    for (const xs of [after.exams, after.appts, after.msgs]) expect(xs.some((x) => x.cust === c.id)).toBe(false);
+    expect(after.customers.some((x) => x.id === c.id)).toBe(false);
+    const kept = after.invoices.filter((i) => i.cust === c.id);
+    expect(kept).toHaveLength(bills);
+    expect(customerName(after, c.id)).toBe(c.name);
+    expect(billedTo(after, kept[0]!)).toMatchObject({ name: c.name, phone: c.phone });
+    expect(customerName(after, '')).toBe('Walk-in customer');
+  });
+});
+
+describe('eye report on WhatsApp', () => {
+  it('is logged for a customer with a checkup, and refused without one', async () => {
+    const s = store.getState();
+    const c = s.customers.find((x) => s.exams.some((e) => e.cust === x.id))!;
+    expect(await store.sendEyeReport(c.id)).toContain('WhatsApp queue');
+    expect(store.getState().msgs.at(-1)).toMatchObject({ cust: c.id, type: 'Eye report' });
+    expect(await store.sendEyeReport('nobody')).toBe('No checkup yet.');
+  });
+});

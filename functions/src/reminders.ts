@@ -157,7 +157,7 @@ export async function runReminders(by: string, now = new Date()): Promise<RunSum
 
 /**
  * Fires every 15 minutes and runs once a day, at the first firing at or after the send time
- * in Settings. Claiming the day in a transaction stops two firings from both running.
+ * in Settings (again if that time is moved to later the same day). Claiming the day in a transaction stops two firings from both running.
  */
 export const dailyReminders = onSchedule(
   { schedule: '*/15 * * * *', timeZone: TIME_ZONE, region: REGION, secrets: [WHATSAPP_TOKEN], timeoutSeconds: 540, retryCount: 0 },
@@ -165,8 +165,9 @@ export const dailyReminders = onSchedule(
     const ref = db.collection(COL.settings).doc('whatsapp');
     const { date, time } = istParts(new Date());
     const claimed = await db.runTransaction(async (tx) => {
-      const wa = (await tx.get(ref)).data() as Partial<WaSettings> | undefined;
-      if ((!wa?.on && !wa?.autoBalance) || !shouldRunToday(time, wa.time ?? '10:00', date, wa.lastRunDate ?? null)) return false;
+      const wa = (await tx.get(ref)).data() as (Partial<WaSettings> & { lastRunAt?: Timestamp }) | undefined;
+      const lastTime = wa?.lastRunAt ? istParts(wa.lastRunAt.toDate()).time : null;
+      if ((!wa?.on && !wa?.autoBalance) || !shouldRunToday(time, wa.time ?? '10:00', date, wa.lastRunDate ?? null, lastTime)) return false;
       tx.update(ref, { lastRunDate: date, lastRunAt: Timestamp.now() });
       return true;
     });

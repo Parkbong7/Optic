@@ -9,7 +9,7 @@ import { MachineModal } from '../../components/CardMachine';
 import { UpiQrModal, type QrJob } from '../../components/UpiQr';
 import { CustomerFormModal } from '../customers/CustomerForm';
 import { InvoiceModal } from '../invoices/InvoiceModal';
-import { addToCart, autoSendBill, billMachineJob, billPayments, changeCartQty, checkCart, clearCart, createInvoice, newCart, updateCart, useDb, usesMachine, usesUpiQr, type MachineJob } from '../../data/store';
+import { addToCart, autoSendBill, billMachineJob, billPayments, changeCartQty, checkCart, clearCart, createInvoice, newCart, prepareBillSend, updateCart, useDb, usesMachine, usesUpiQr, type MachineJob } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
 import { useMedia } from '../../hooks/useMedia';
 import { calc, discountOf, isLensProduct, splitPays, stockAt } from '../../lib/billing';
@@ -83,6 +83,7 @@ export function BillingPage() {
   const finish = () => {
     const check = checkCart(s.cart);
     if (!check.ok) return toast.show(check.message ?? 'Check the bill.');
+    prepareBillSend();
     setGstOpen(true);
   };
 

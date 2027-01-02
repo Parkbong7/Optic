@@ -8,6 +8,7 @@ import { Button, Chips, TextButton } from '../../components/ui/primitives';
 import { Modal } from '../../components/ui/forms';
 import { useDb } from '../../data/store';
 import { usePhone } from '../../hooks/useMedia';
+import { billedTo } from '../../lib/domain';
 import { receiptView } from '../../lib/invoiceView';
 
 type Layout = 'A4' | 'Thermal';
@@ -27,7 +28,7 @@ export function ReceiptModal({ receipt, onClose }: { receipt: ReceiptRef | null;
   }, [receipt]);
 
   const inv = receipt ? s.invoices.find((x) => x.id === receipt.invoiceId) : undefined;
-  const cust = inv ? s.customers.find((c) => c.id === inv.cust) : undefined;
+  const cust = inv ? billedTo(s, inv) : undefined;
   const v = inv && receipt ? receiptView(inv, receipt.no, cust) : null;
   if (!v) return <Modal open={false} onClose={onClose} title="Receipt">{null}</Modal>;
 

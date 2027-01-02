@@ -10,9 +10,10 @@
 // cart stays in this browser.
 
 import { useSyncExternalStore } from 'react';
-import { balanceMsgType, balanceText, remindedToday } from '../lib/domain';
+import { sharePdf } from '../lib/print';
+import { balanceMsgType, balanceText, billedTo, deleteBlock, latestExam, remindedToday } from '../lib/domain';
 import { balance, calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, splitPays, stockAt } from '../lib/billing';
-import { logoDataUrl } from '../lib/image';
+import { logoDataUrl, pictureDataUrl } from '../lib/image';
 import { addDays, digits, fmtDate, today } from '../lib/format';
 import { LIVE } from '../lib/firebase';
 import { newRequestId } from '../lib/requestId';
@@ -477,6 +478,35 @@ export function saveExam(custId: string, input: ExamInput): void {
   putLive('eyeExams', id);
 }
 
+/**
+ * Deletes a customer with their checkups, visits and messages. Bills and lens orders stay and keep the
+ * name and phone. Returns an error message, or null when deleted.
+ */
+export async function deleteCustomer(id: string): Promise<string | null> {
+  const c = state.customers.find((x) => x.id === id);
+  if (!c) return 'Customer not found.';
+  const why = deleteBlock(state, id);
+  if (why) return why;
+  if (LIVE) {
+    const err = await callLive((m) => m.deleteCustomer(id));
+    if (err) return err;
+  } else {
+    commit(
+      (d) => {
+        const buyer = { name: c.name, phone: c.phone, city: c.city };
+        for (const x of [...d.invoices, ...d.orders]) if (x.cust === id) x.buyer = buyer;
+        d.exams = d.exams.filter((x) => x.cust !== id);
+        d.appts = d.appts.filter((x) => x.cust !== id);
+        d.msgs = d.msgs.filter((x) => x.cust !== id);
+        d.customers = d.customers.filter((x) => x.id !== id);
+      },
+      { action: 'Customer deleted', record: c.name },
+    );
+  }
+  if (state.cart?.cust === id) updateCart({ cust: '' });
+  return null;
+}
+
 export const findName = (id: string) => state.customers.find((c) => c.id === id)?.name ?? id;
 
 // ---------- appointments ----------
@@ -828,9 +858,32 @@ export async function cancelInvoice(invoiceId: string, reason: string): Promise<
   return null;
 }
 
+/**
+ * Called when "Finish bill" is pressed: while the GST choice is on screen, the server functions wake up
+ * and the PDF code loads, so the bill reaches WhatsApp within seconds of being saved.
+ */
+export function prepareBillSend() {
+  if (!liveModule) return;
+  void liveModule.then((m) => m.warmUp());
+  void Promise.all([import('../lib/invoicePdf'), import('../lib/image')]).catch(() => undefined);
+}
+
+/**
+ * Loads the PDF code while the app is idle. After an update the site no longer has the files of the version
+ * that is open, so code not loaded by then cannot be fetched and bills could not be downloaded or sent.
+ */
+export const preloadPdfs = () =>
+  Promise.all([import('../lib/invoicePdf'), import('../lib/eyeReport'), import('../lib/eyeReportPdf'), import('../lib/reportPdf'), import('../lib/image')]);
+
+/** A message when part of the app itself could not be loaded (each browser words it differently), or null for other errors. */
+export const loadError = (e: unknown): string | null =>
+  /dynamically imported module|importing a module script failed|unable to preload/i.test(String(e))
+    ? 'Part of the app could not be loaded. Check the internet, then close the app fully, open it again and try once more.'
+    : null;
+
 async function billPdf(inv: Invoice): Promise<Uint8Array> {
   const [{ invoicePdf }, { logoJpeg }] = await Promise.all([import('../lib/invoicePdf'), import('../lib/image')]);
-  return invoicePdf(inv, state.company, state.customers.find((x) => x.id === inv.cust), state.orders, await logoJpeg(state.company.logo));
+  return invoicePdf(inv, state.company, billedTo(state, inv), state.orders, await logoJpeg(state.company.logo));
 }
 
 function savePdf(bytes: Uint8Array, name: string) {
@@ -842,17 +895,48 @@ function savePdf(bytes: Uint8Array, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** Saves the customer's eye report (last checkup) as a PDF file on this device. Returns an error message, or null. */
-export async function downloadEyeReport(custId: string): Promise<string | null> {
+/** The eye report of the customer's last checkup as a PDF, or null when there is no checkup. */
+async function eyeReport(custId: string): Promise<{ bytes: Uint8Array; name: string } | null> {
+  const [{ eyeReportView }, { eyeReportPdf }, { logoJpeg }] = await Promise.all([import('../lib/eyeReport'), import('../lib/eyeReportPdf'), import('../lib/image')]);
+  const v = eyeReportView(state, custId);
+  return v && { bytes: eyeReportPdf(v, state.company, await logoJpeg(state.company.logo)), name: v.fileName };
+}
+
+/** Saves the customer's eye report (last checkup) as a PDF file on this device, or opens the phone's share menu to print it. Returns an error message, or null. */
+export async function downloadEyeReport(custId: string, print = false): Promise<string | null> {
   try {
-    const [{ eyeReportView }, { eyeReportPdf }, { logoJpeg }] = await Promise.all([import('../lib/eyeReport'), import('../lib/eyeReportPdf'), import('../lib/image')]);
-    const v = eyeReportView(state, custId);
-    if (!v) return 'No checkup yet.';
-    savePdf(eyeReportPdf(v, state.company, await logoJpeg(state.company.logo)), v.fileName);
+    const r = await eyeReport(custId);
+    if (!r) return 'No checkup yet.';
+    if (print) await sharePdf(r.bytes, r.name);
+    else savePdf(r.bytes, r.name);
     return null;
-  } catch {
-    return 'The PDF could not be made. Try again.';
+  } catch (e) {
+    return loadError(e) ?? 'The PDF could not be made. Try again.';
   }
+}
+
+/** Sends the customer's eye report (last checkup) on WhatsApp. Demo: only logged. Returns a message for the screen. */
+export async function sendEyeReport(custId: string): Promise<string> {
+  const exam = latestExam(state, custId);
+  if (!exam) return 'No checkup yet.';
+  if (liveModule) {
+    const m = await liveModule;
+    try {
+      const pdf = await eyeReport(custId);
+      if (!pdf) return 'No checkup yet.';
+      const r = await m.sendEyeReport(custId, exam.id, pdf.bytes);
+      if (r.result === 'sent') return 'Eye report sent on WhatsApp.';
+      if (r.noTemplate) return `Not sent: the "${state.wa.reportTemplate}" template is not approved in WhatsApp Manager yet.`;
+      return 'WhatsApp did not accept the eye report. See the message log.';
+    } catch (e) {
+      return loadError(e) ?? m.errorText(e);
+    }
+  }
+  commit((d) => d.msgs.push({ id: nid(d, 'm'), cust: custId, date: today(), type: 'Eye report', status: 'Queued' }), {
+    action: 'Eye report queued for WhatsApp',
+    record: state.customers.find((c) => c.id === custId)?.name ?? '',
+  });
+  return 'Added to the WhatsApp queue (demo, nothing is sent).';
 }
 
 /** Saves a report as a PDF file on this device, in the bill's design. Returns an error message, or null. */
@@ -861,20 +945,22 @@ export async function downloadReportPdf(report: Omit<ReportPdfInput, 'printed' |
     const [{ reportPdf }, { logoJpeg }] = await Promise.all([import('../lib/reportPdf'), import('../lib/image')]);
     savePdf(reportPdf({ ...report, printed: fmtDate(today()), by: currentUser(state)?.name ?? '' }, state.company, await logoJpeg(state.company.logo)), fileName);
     return null;
-  } catch {
-    return 'The PDF could not be made. Try again.';
+  } catch (e) {
+    return loadError(e) ?? 'The PDF could not be made. Try again.';
   }
 }
 
-/** Saves the bill as a PDF file on this device. Returns an error message, or null. */
-export async function downloadInvoicePdf(invoiceId: string): Promise<string | null> {
+/** Saves the bill as a PDF file on this device, or opens the phone's share menu to print it. Returns an error message, or null. */
+export async function downloadInvoicePdf(invoiceId: string, print = false): Promise<string | null> {
   const inv = state.invoices.find((x) => x.id === invoiceId);
   if (!inv) return 'Bill not found.';
   try {
-    savePdf(await billPdf(inv), `${inv.no.replace(/[^\w-]+/g, '-')}.pdf`);
+    const name = `${inv.no.replace(/[^\w-]+/g, '-')}.pdf`;
+    if (print) await sharePdf(await billPdf(inv), name);
+    else savePdf(await billPdf(inv), name);
     return null;
-  } catch {
-    return 'The PDF could not be made. Try again.';
+  } catch (e) {
+    return loadError(e) ?? 'The PDF could not be made. Try again.';
   }
 }
 
@@ -888,7 +974,7 @@ export async function queueInvoiceMessage(invoiceId: string): Promise<string> {
       const result = await m.sendBill(invoiceId, await billPdf(inv));
       return result === 'sent' ? 'Bill sent on WhatsApp.' : 'WhatsApp did not accept the bill. See the message log.';
     } catch (e) {
-      return m.errorText(e);
+      return loadError(e) ?? m.errorText(e);
     }
   }
   commit(
@@ -1339,6 +1425,30 @@ export function saveBilling(input: { gstin: string; gstPrefix: string; billPrefi
   if (input.gstPrefix === input.billPrefix) return 'Use two different prefixes.';
   commit((d) => Object.assign(d.company, { ...input, gstin: g }), { action: 'Billing settings saved', record: 'GST and billing' });
   toLive((m) => m.saveCompany(state.company));
+  return null;
+}
+
+/** Saves the picture sent with checkup reminders; null removes it. Returns an error message, or null when saved. */
+export async function saveReminderImage(file: File | null): Promise<string | null> {
+  let reminderImage = '';
+  if (file) {
+    if (file.size > 5e6 || !/^image\/(png|jpeg|webp)$/.test(file.type)) return 'Choose a PNG or JPG under 5 MB.';
+    try {
+      reminderImage = await pictureDataUrl(file);
+    } catch {
+      return 'This picture could not be used. Try another one.';
+    }
+  }
+  if (isLive) {
+    try {
+      const m = await import('./live');
+      // Wait for the server, so "saved" is only shown once it is really saved.
+      await m.saveWa({ ...state.wa, reminderImage });
+    } catch {
+      return 'The picture could not be saved. Check the internet and try again.';
+    }
+  }
+  commit((d) => (d.wa.reminderImage = reminderImage), { action: file ? 'Reminder picture changed' : 'Reminder picture removed', record: 'WhatsApp' });
   return null;
 }
 

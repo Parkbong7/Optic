@@ -4,6 +4,7 @@
 
 import shifaLogo from '../assets/shifa-opticals-logo.svg';
 import { InstallApp, InstallTip } from '../components/InstallApp';
+import { useInstall } from '../lib/install';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useForm } from 'react-hook-form';
@@ -75,6 +76,7 @@ function BrandPanel() {
 }
 
 function Layout({ shop, logo, children }: { shop: string; logo?: string; children: ReactNode }) {
+  const ios = useInstall().state === 'ios';
   return (
     <div className="grid min-h-dvh bg-white md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <BrandPanel />
@@ -85,8 +87,16 @@ function Layout({ shop, logo, children }: { shop: string; logo?: string; childre
           {logo && <img src={logo} alt="" className="size-12 rounded-[10px] border border-line object-contain p-1" />}
           <h1 className="text-[34px] max-md:text-2xl">{shop || 'Optical CRM'}</h1>
         </div>
+        {/* On phones the button goes above the form: below the PIN keypad it is off the screen. */}
+        {!ios && (
+          <div className="mb-5 text-center empty:hidden md:hidden">
+            <InstallApp variant="light" />
+          </div>
+        )}
         {children}
-        <InstallApp variant="light" />
+        <div className={ios ? undefined : 'max-md:hidden'}>
+          <InstallApp variant="light" />
+        </div>
       </div>
     </div>
   );

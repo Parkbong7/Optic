@@ -260,3 +260,49 @@ describe('balance reminder', () => {
     expect(await errCode(remind({ invoiceId: id }))).toBe('functions/failed-precondition');
   });
 });
+
+describe('eye report on WhatsApp', () => {
+  const send = fn('sendEyeReport');
+  const pdf = btoa('%PDF-1.4 test');
+
+  it('refuses another customer\'s checkup, a file that is not a PDF, and a customer who has not agreed', async () => {
+    for (const [e, cust] of [['ew1', 'w1'], ['ew3', 'w3']] as const) await setDoc(doc(fs(), `eyeExams/${e}`), { cust, date: '2026-07-08', R: { sph: -1 }, L: { sph: -1 } });
+    expect(await errCode(send({ customerId: 'w2', examId: 'ew1', pdf }))).toBe('functions/not-found');
+    expect(await errCode(send({ customerId: 'w1', examId: 'ew1', pdf: btoa('hello') }))).toBe('functions/invalid-argument');
+    expect(await errCode(send({ customerId: 'w3', examId: 'ew3', pdf }))).toBe('functions/failed-precondition');
+  });
+
+  it('gets as far as Meta for the right customer', async () => {
+    // The emulator has no real Meta token, so Meta refuses the PDF.
+    expect(await errCode(send({ customerId: 'w1', examId: 'ew1', pdf }))).toBe('functions/unavailable');
+  });
+});
+
+describe('deleting a customer', () => {
+  const del = fn<{ ok: boolean }>('deleteCustomer');
+  const cart = { gst: false, cust: 'd1', lines: [{ p: 'lens', qty: 1, price: 1000 }], disc: '', dt: '₹', mode: 'Cash', due: '' };
+  const count = async (col: string) => (await getDocs(query(collection(fs(), col), where('cust', '==', 'd1')))).size;
+
+  it('waits for the balance and the lens order, then removes the records but keeps the bill', async () => {
+    await setDoc(doc(fs(), 'customers/d1'), { name: 'Devi R', phone: '+91 98765 43299', city: 'Salem', optIn: true, branchId: 'main' });
+    await setDoc(doc(fs(), 'eyeExams/d1e'), { cust: 'd1', date: '2026-07-08', R: { sph: -1 }, L: { sph: -1 } });
+    await setDoc(doc(fs(), 'appointments/d1a'), { cust: 'd1', date: todayIst(), time: '11:00', status: 'Booked', purpose: 'Checkup', note: '' });
+    const { id } = await fn<{ id: string }>('createInvoice')({ requestId: rid(), ...cart, pay: 'Advance', adv: '400', lab: true });
+    expect(await errCode(del({ customerId: 'd1' }))).toBe('functions/failed-precondition');
+
+    await fn('collectPayment')({ invoiceId: id, amt: 600, mode: 'Cash', requestId: 'delete-tap-0001' });
+    expect(await errCode(del({ customerId: 'd1' }))).toBe('functions/failed-precondition'); // the lens is not delivered
+    const order = (await getDocs(query(collection(fs(), 'lensOrders'), where('invoiceId', '==', id)))).docs[0]!;
+    for (const status of ['In lab', 'Fitting', 'Ready', 'Delivered']) await updateDoc(order.ref, { status });
+
+    expect(await del({ customerId: 'd1' })).toEqual({ ok: true });
+    expect((await getDoc(doc(fs(), 'customers/d1'))).exists()).toBe(false);
+    expect([await count('eyeExams'), await count('appointments')]).toEqual([0, 0]);
+    const buyer = { name: 'Devi R', phone: '+91 98765 43299', city: 'Salem' };
+    expect((await getDoc(doc(fs(), `invoices/${id}`))).data()).toMatchObject({ cust: 'd1', total: 1000, buyer });
+    expect((await getDoc(order.ref)).get('buyer')).toEqual(buyer);
+
+    expect(await errCode(del({ customerId: 'd1' }))).toBe('functions/not-found');
+    expect(await errCode(fn('createInvoice')({ requestId: rid(), ...cart, pay: 'Full', adv: '', lab: false }))).toBe('functions/not-found');
+  });
+});

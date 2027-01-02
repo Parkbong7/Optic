@@ -1,6 +1,6 @@
 // Service worker: lets the app be installed and opens it fast. Only the app's own files are kept;
 // customer data always comes live from Firebase and is never stored here.
-const CACHE = 'optical-crm-v1';
+const CACHE = 'optical-crm-v2';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/icon-192.png'])));
@@ -46,8 +46,10 @@ self.addEventListener('fetch', (e) => {
       caches.match(req).then(
         (hit) =>
           hit ||
-          fetch(req).then((res) => {
-            if (res.ok) {
+          // Past the browser's own cache, which may hold a wrong answer saved during an update.
+          fetch(req, { cache: 'reload' }).then((res) => {
+            // A web page here means the file is not on the site; never keep that as the file.
+            if (res.ok && !(res.headers.get('content-type') || '').includes('text/html')) {
               const copy = res.clone();
               caches.open(CACHE).then((c) => c.put(req, copy));
             }

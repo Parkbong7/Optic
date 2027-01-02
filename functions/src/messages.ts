@@ -5,14 +5,14 @@
 import { FieldValue, Timestamp, type DocumentReference } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { COL, db, type WaSettings } from './config.js';
-import { MetaError, sendTemplate, type TemplateHeader } from './meta.js';
+import { MetaError, sendTemplate, uploadImage, type TemplateHeader } from './meta.js';
 import { istParts, retryDate, type MsgStatus } from './rules.js';
 import { messageText } from './templates.js';
 import { countUsage, shopPlan, usageIn } from './plan.js';
 import { blockReason, stopReason, usageKey } from './planRules.js';
 
-/** balance: money still due on a bill; reply: a message the customer wrote; chat: a typed answer from the shop. */
-export type MsgKind = 'reminder' | 'pickup' | 'bill' | 'balance' | 'reply' | 'chat';
+/** balance: money still due on a bill; report: the eye report PDF; reply: a message the customer wrote; chat: a typed answer from the shop. */
+export type MsgKind = 'reminder' | 'pickup' | 'bill' | 'report' | 'balance' | 'reply' | 'chat';
 
 export interface MessageDoc {
   cust: string;
@@ -63,27 +63,29 @@ export class PlanBlocked extends Error {}
 export async function createAndSend(id: string, m: NewMessage, wa: WaSettings): Promise<'sent' | 'failed' | 'exists'> {
   const ref = messagesCol().doc(id);
   const now = Timestamp.now();
+  const today = istParts(new Date()).date;
+  // Saved as already claimed for its first attempt, so it goes straight to Meta without a second transaction.
   const doc: MessageDoc = {
     ...m,
     text: messageText(m.kind, m.params),
     header: m.header ?? null,
     lang: wa.lang,
-    date: istParts(new Date()).date,
+    date: today,
     status: 'Queued',
     metaId: null,
-    attempts: 0,
-    lastAttemptDate: null,
+    attempts: 1,
+    lastAttemptDate: today,
     nextRetry: null,
     error: null,
     errorCode: null,
-    claimedAt: null,
+    claimedAt: now,
     createdAt: now,
     updatedAt: now,
   };
   const plan = await shopPlan();
   const outcome = await db.runTransaction(async (tx) => {
-    if ((await tx.get(ref)).exists) return 'exists' as const;
-    const { day, month } = await usageIn(tx, doc.date);
+    const [saved, { day, month }] = await Promise.all([tx.get(ref), usageIn(tx, doc.date)]);
+    if (saved.exists) return 'exists' as const;
     const reason = blockReason(plan, m.kind, day, month);
     if (reason) return reason;
     tx.create(ref, doc);
@@ -92,7 +94,7 @@ export async function createAndSend(id: string, m: NewMessage, wa: WaSettings): 
   });
   if (outcome === 'exists') return 'exists';
   if (outcome !== 'created') throw new PlanBlocked(outcome);
-  return deliver(ref, wa);
+  return transmit(ref, doc, wa, today);
 }
 
 const CLAIM_MS = 5 * 60 * 1000;
@@ -120,19 +122,28 @@ export async function deliver(ref: DocumentReference, wa: WaSettings): Promise<'
     return { ...d, attempts: d.attempts + 1 };
   });
   if (!claimed) return 'exists';
+  return transmit(ref, claimed, wa, today);
+}
 
+/** Hands a claimed message to Meta and records the result. */
+async function transmit(ref: DocumentReference, claimed: MessageDoc, wa: WaSettings, today: string): Promise<'sent' | 'failed'> {
   if (!wa.phoneId) {
     await markFailed(ref, claimed.attempts, 'The Meta phone number ID is not set in Settings, WhatsApp.', null, today);
     return 'failed';
   }
   try {
+    // Added here and not saved on the message, so trying again uses the picture now in Settings.
+    const header: TemplateHeader | null =
+      claimed.kind === 'reminder' && wa.reminderImage
+        ? { type: 'image', mediaId: await uploadImage(wa.phoneId, wa.reminderImage) }
+        : (claimed.header ?? null);
     const metaId = await sendTemplate({
       phoneId: wa.phoneId,
       to: claimed.to,
       template: claimed.template,
       lang: claimed.lang || wa.lang,
       params: claimed.params,
-      ...(claimed.header ? { header: claimed.header } : {}),
+      ...(header ? { header } : {}),
     });
     await ref.update({ status: 'Sent', metaId, error: null, errorCode: null, claimedAt: null, updatedAt: Timestamp.now() });
     logger.info('WhatsApp sent', { id: ref.id, metaId });

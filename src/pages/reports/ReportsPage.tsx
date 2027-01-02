@@ -1,5 +1,5 @@
-// Reports (PDF p.2, p.6–7): finance, payments by mode, sales, stock, GST and customers for any period, profit and loss,
-// PDF download. Cancelled bills are left out of every total (PDF p.3).
+// Reports (PDF p.2, p.6–7): finance, payments by mode, sales, stock, GST and customers for any period, PDF download.
+// Cancelled bills are left out of every total (PDF p.3). The shop does not enter cost prices, so no profit is shown.
 
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { AsyncButton, Card, Chips, KpiStrip, PageHeader, Status, Tabs } from '../../components/ui/primitives';
@@ -135,12 +135,10 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
   const lines = live.flatMap((i) => i.lines);
   const sales = r2(sumBy(live, (i) => i.taxable + i.round));
   const tax = r2(sumBy(live, (i) => i.tax));
-  const cogs = sumBy(lines, (l) => l.qty * l.cost);
   const ex = sumBy(exp, (e) => e.amt);
   const bk = buckets(r);
 
   if (tab === 'Finance') {
-    const net = sales - cogs - ex;
     const pays = s.invoices.filter((i) => !i.cancelled).flatMap((i) => i.pays).filter((p) => IN(p.date));
     const chartData = bk.map((b) => ({
       label: b.label,
@@ -149,17 +147,17 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
     }));
     const pl: [string, number][] = [
       ['Sales before GST', sales],
-      ['Less cost of goods sold', -cogs],
-      ['Gross profit', sales - cogs],
-      ...groupSum(exp, (e) => e.cat, (e) => e.amt).map(([k, v]): [string, number] => ['Less ' + k, -v]),
-      [net < 0 ? 'Net loss' : 'Net profit', net],
+      ['GST', tax],
+      ['Total billed', r2(sales + tax)],
+      ...groupSum(exp, (e) => e.cat, (e) => e.amt).map(([k, v]): [string, number] => [k, v]),
+      ['Total expenses', ex],
     ];
     return {
       kpis: [
         { label: 'Sales before GST', value: inr(sales), note: `${live.length} bills` },
-        { label: 'Gross profit', value: inr(sales - cogs), note: 'after cost of goods' },
+        { label: 'GST', value: inr(tax), note: 'on bills with GST' },
         { label: 'Office expenses', value: inr(ex), note: `${exp.length} entries` },
-        { label: net < 0 ? 'Net loss' : 'Net profit', value: inr(Math.abs(net)), note: sales ? `${((net / sales) * 100).toFixed(1)}% of sales` : '' },
+        { label: 'Money received', value: inr(sumBy(pays, (p) => p.amt)), note: 'including old balances' },
       ],
       body: (
         <div className="grid gap-4">
@@ -167,8 +165,8 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
             <TrendChart kind="bar" label="Sales and expenses over the period" data={chartData} series={[{ key: 'sales', name: 'Sales before GST', color: '#1d4ed8' }, { key: 'expenses', name: 'Expenses', color: '#7dabf8' }]} format={inr} axisFormat={shortInr} />
           </Card>
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card title="Profit and loss">
-              <Table whole heads={['Line', { label: 'Amount', right: true }]} rows={pl.map(([a, b]) => [a, <span className="num">{inr(b)}</span>])} />
+            <Card title="Sales and expenses in figures">
+              <Table whole heads={['Line', { label: 'Amount', right: true }]} rows={pl.map(([a, b], i) => (i === 2 || i === pl.length - 1 ? [<b>{a}</b>, <b className="num">{inr(b)}</b>] : [a, <span className="num">{inr(b)}</span>]))} />
             </Card>
             <Card title="Money received">
               <HBars rows={groupSum(pays, (p) => p.mode, (p) => p.amt)} format={inr} />
@@ -177,7 +175,7 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
           </div>
         </div>
       ),
-      table: { title: 'Profit and loss', heads: ['Line', 'Amount'], money: ['Amount'], rows: pl.map(([a, b]) => [a, Math.round(b)]), strong: [2, pl.length - 1] },
+      table: { title: 'Sales and expenses', heads: ['Line', 'Amount'], money: ['Amount'], rows: pl.map(([a, b]) => [a, Math.round(b)]), strong: [2, pl.length - 1] },
     };
   }
 
@@ -214,12 +212,11 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
   }
 
   if (tab === 'Sales') {
-    const m = new Map<string, { qty: number; taxable: number; margin: number }>();
+    const m = new Map<string, { qty: number; taxable: number }>();
     for (const l of lines) {
-      const x = m.get(l.name) ?? { qty: 0, taxable: 0, margin: 0 };
+      const x = m.get(l.name) ?? { qty: 0, taxable: 0 };
       x.qty += l.qty;
       x.taxable += l.taxable;
-      x.margin += l.taxable - l.qty * l.cost;
       m.set(l.name, x);
     }
     const rows = [...m].sort((p, q) => q[1].taxable - p[1].taxable);
@@ -237,8 +234,8 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
           </div>
           <Card title="Sales by item">
             <Table
-              heads={['Item', { label: 'Sold', right: true }, { label: 'Sales before GST', right: true }, { label: 'Margin', right: true }]}
-              rows={rows.map(([k, x]) => [k, <span className="num">{x.qty}</span>, <span className="num">{inr(x.taxable)}</span>, <span className="num">{inr(x.margin)}</span>])}
+              heads={['Item', { label: 'Sold', right: true }, { label: 'Sales before GST', right: true }]}
+              rows={rows.map(([k, x]) => [k, <span className="num">{x.qty}</span>, <span className="num">{inr(x.taxable)}</span>])}
               empty="Nothing in this period."
             />
           </Card>
@@ -246,9 +243,9 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
       ),
       table: {
         title: 'Sales by item',
-        heads: ['Item', 'Sold', 'Sales before GST', 'Margin'],
-        money: ['Sales before GST', 'Margin'],
-        rows: rows.map(([k, x]) => [k, x.qty, r2(x.taxable), r2(x.margin)]),
+        heads: ['Item', 'Sold', 'Sales before GST'],
+        money: ['Sales before GST'],
+        rows: rows.map(([k, x]) => [k, x.qty, r2(x.taxable)]),
       },
     };
   }
@@ -259,34 +256,32 @@ function buildReport(s: DbState, tab: TabName, r: Range): Report {
     const mv = s.moves.filter((x) => IN(x.date));
     const G = goods(s);
     const f = (id: string, types: string[]) => sumBy(mv.filter((m) => m.p === id && types.includes(m.type)), (m) => m.qty);
-    const value = (q: Record<string, number>) => sumBy(G, (p) => (q[p.id] ?? 0) * p.cost);
-    const rows = G.map((p): [string, number, number, number, number, number, number, string] => [
+    const rows = G.map((p): [string, number, number, number, number, number, string] => [
       p.name,
       open[p.id] ?? 0,
       f(p.id, ['Purchase', 'Opening']),
       -f(p.id, ['Sale', 'Return']),
       f(p.id, ['Adjustment']),
       close[p.id] ?? 0,
-      r2((close[p.id] ?? 0) * p.cost),
       stockStatus(p, close[p.id] ?? 0),
     ]);
     return {
       kpis: [
-        { label: 'Opening stock value', value: inr(value(open)) },
-        { label: 'Purchased', value: inr(sumBy(mv.filter((m) => m.type === 'Purchase'), (m) => m.qty * m.cost)) },
-        { label: 'Closing stock value', value: inr(value(close)), note: 'at current cost' },
+        { label: 'Stock value at selling price', value: inr(sumBy(G, (p) => (close[p.id] ?? 0) * p.price)), note: 'at the end of this period' },
+        { label: 'Added', value: String(sumBy(rows, (x) => x[2])), note: 'pieces in this period' },
+        { label: 'Sold', value: String(sumBy(rows, (x) => x[3])), note: 'pieces in this period' },
         { label: 'Did not sell', value: String(G.filter((p) => !f(p.id, ['Sale']) && (close[p.id] ?? 0) > 0).length), note: 'items in this period' },
       ],
       body: (
         <Card title="Stock by item">
           <Table
             phoneCols={5}
-            heads={['Item', { label: 'Opening', right: true }, { label: 'Added', right: true }, { label: 'Sold', right: true }, { label: 'Adjusted', right: true }, { label: 'Closing', right: true }, { label: 'Value', right: true }, 'Status']}
-            rows={rows.map((x) => [x[0], <span className="num">{x[1]}</span>, <span className="num">{x[2]}</span>, <span className="num">{x[3]}</span>, <span className="num">{x[4]}</span>, <span className="num">{x[5]}</span>, <span className="num">{inr(Number(x[6]))}</span>, <Status label={x[7]} />])}
+            heads={['Item', { label: 'Opening', right: true }, { label: 'Added', right: true }, { label: 'Sold', right: true }, { label: 'Adjusted', right: true }, { label: 'Closing', right: true }, 'Status']}
+            rows={rows.map((x) => [x[0], <span className="num">{x[1]}</span>, <span className="num">{x[2]}</span>, <span className="num">{x[3]}</span>, <span className="num">{x[4]}</span>, <span className="num">{x[5]}</span>, <Status label={x[6]} />])}
           />
         </Card>
       ),
-      table: { title: 'Stock by item', heads: ['Item', 'Opening', 'Added', 'Sold', 'Adjusted', 'Closing', 'Value'], money: ['Value'], rows: rows.map((x) => x.slice(0, 7)) },
+      table: { title: 'Stock by item', heads: ['Item', 'Opening', 'Added', 'Sold', 'Adjusted', 'Closing'], money: [], rows: rows.map((x) => x.slice(0, 6)) },
     };
   }
 

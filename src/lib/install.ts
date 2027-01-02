@@ -9,6 +9,7 @@ interface InstallPromptEvent extends Event {
 }
 
 let offer: InstallPromptEvent | null = null;
+let justInstalled = false;
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
 
@@ -16,7 +17,11 @@ const standalone = () =>
   window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
 
 /** iPhone and iPad have no install button; the user adds the app from Safari's Share menu. */
-const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+/** Android's Chrome often holds its install offer back (just opened, or turned down before), and some browsers
+ *  never send one. The app can still be added from the browser's own menu. */
+export const isAndroid = () => /android/i.test(navigator.userAgent);
 
 export function startInstallSupport(): void {
   window.addEventListener('beforeinstallprompt', (e) => {
@@ -26,6 +31,7 @@ export function startInstallSupport(): void {
   });
   window.addEventListener('appinstalled', () => {
     offer = null;
+    justInstalled = true;
     changed();
   });
   // The service worker is needed for installing; in development it would only get in the way.
@@ -34,12 +40,13 @@ export function startInstallSupport(): void {
   }
 }
 
-export type InstallState = 'installed' | 'ready' | 'ios' | 'unavailable';
+export type InstallState = 'installed' | 'ready' | 'ios' | 'android' | 'unavailable';
 
 function state(): InstallState {
-  if (standalone()) return 'installed';
+  if (standalone() || justInstalled) return 'installed';
   if (offer) return 'ready';
   if (isIos()) return 'ios';
+  if (isAndroid()) return 'android';
   return 'unavailable';
 }
 

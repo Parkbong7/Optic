@@ -31,7 +31,7 @@
     ],
     "rewrites": [
       {
-        "source": "**",
+        "source": "!/assets/**",
         "destination": "/index.html"
       }
     ],
@@ -46,7 +46,7 @@
         ]
       },
       {
-        "source": "/index.html",
+        "source": "!/assets/**",
         "headers": [
           {
             "key": "Cache-Control",
