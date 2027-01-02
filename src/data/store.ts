@@ -10,6 +10,7 @@
 // cart stays in this browser.
 
 import { useSyncExternalStore } from 'react';
+import type { NewItem } from '../lib/itemImport';
 import { sharePdf } from '../lib/print';
 import { balanceMsgType, balanceText, billedTo, deleteBlock, latestExam, remindedToday } from '../lib/domain';
 import { balance, calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, splitPays, stockAt } from '../lib/billing';
@@ -468,7 +469,7 @@ export function saveExam(custId: string, input: ExamInput): void {
   let id = '';
   commit(
     (d) => {
-      const e: Exam = { id: nid(d, 'e'), cust: custId, ...input };
+      const e: Exam = { id: nid(d, 'e'), cust: custId, ...input, createdAt: Date.now() };
       id = e.id;
       d.exams.push(e);
     },
@@ -886,8 +887,11 @@ async function billPdf(inv: Invoice): Promise<Uint8Array> {
   return invoicePdf(inv, state.company, billedTo(state, inv), state.orders, await logoJpeg(state.company.logo));
 }
 
-function savePdf(bytes: Uint8Array, name: string) {
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+const savePdf = (bytes: Uint8Array, name: string) => saveFile(bytes, name, 'application/pdf');
+
+/** Downloads a file made in the browser. */
+export function saveFile(bytes: Uint8Array, name: string, type: string) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
@@ -1636,6 +1640,40 @@ export function resetDemo(): void {
   }
   persist();
   listeners.forEach((fn) => fn());
+}
+
+// ---------- item import ----------
+
+/**
+ * Adds many new items with their opening stock, 200 at a time. Stops at the first batch that fails;
+ * `added` tells how many were saved by then.
+ */
+export async function importItems(items: NewItem[], onProgress: (done: number) => void = () => undefined): Promise<{ added: number; error: string | null }> {
+  if (liveModule) {
+    const m = await liveModule;
+    let added = 0;
+    for (let i = 0; i < items.length; i += 200) {
+      const part = items.slice(i, i + 200);
+      const id = m.requestId();
+      // One more try after a dropped connection: the same ID cannot add the items twice.
+      const err = (await callLive(() => m.importItems(part, id))) && (await callLive(() => m.importItems(part, id)));
+      if (err) return { added, error: err };
+      added += part.length;
+      onProgress(added);
+    }
+    return { added, error: null };
+  }
+  commit(
+    (d) => {
+      for (const { opening, ...x } of items) {
+        const p: Product = { id: nid(d, 'p'), sku: '', ...x, cost: 0, expiry: '', service: x.cat === 'Services' };
+        d.products.push(p);
+        if (opening > 0 && !p.service) d.moves.push({ date: today(), p: p.id, type: 'Opening', qty: opening, cost: 0, ref: 'Opening stock' });
+      }
+    },
+    { action: 'Items uploaded', record: `${items.length} items` },
+  );
+  return { added: items.length, error: null };
 }
 
 // ---------- customer import ----------

@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { Link } from 'react-router';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Button, Card, KpiStrip, Meter, PageHeader, SearchBox, Status, Tabs } from '../../components/ui/primitives';
@@ -59,7 +60,14 @@ export function InventoryPage() {
       <PageHeader
         title="Inventory"
         sub={`${G.length} items`}
-        actions={can('inventory', 2) && <Button variant="primary" icon="plus" onClick={() => setAdding({ open: true })}>Add item</Button>}
+        actions={
+          can('inventory', 2) && (
+            <>
+              <Link to="/inventory/import" className="inline-flex min-h-11 items-center rounded-[9px] border border-line bg-white px-4 font-semibold hover:border-blue hover:text-blue">Bulk upload</Link>
+              <Button variant="primary" icon="plus" onClick={() => setAdding({ open: true })}>Add item</Button>
+            </>
+          )
+        }
       />
       <KpiStrip
         items={[
@@ -288,6 +296,8 @@ function ProductFormModal({ open, product, defaultCat, onClose }: {
         <Field label="Brand">
           <Select {...register('brand')}>
             <option value="">None</option>
+            {/* A brand typed in a bulk upload may not be in the list. */}
+            {product?.brand && !s.masters.brands.includes(product.brand) && <option>{product.brand}</option>}
             {s.masters.brands.map((b) => (
               <option key={b}>{b}</option>
             ))}

@@ -36,7 +36,8 @@ Deploy `functions`, `firestore:rules`, `storage` and `hosting` together: the old
 | `collectPayment` | Callable, Invoices edit | Balance on an advance bill; never more than is due. Each payment gets its own receipt number (RCP/yy-yy/0001, own counter) and today's date; the bill keeps its date. Same `requestId` twice saves once. |
 | `cancelInvoice` | Callable, Invoices edit | Reason required; the bill and its number stay; stock returns. |
 | `stockMove` | Callable, Inventory edit | Opening stock, stock in (updates cost), damage (not below zero) and counts. The item's `qty` changes only here and in bills. |
-| `nightly` | Scheduled 00:30 | Daily totals for the last 2 days; on the 1st, repeating expenses copied as Due; Firestore backup to `BACKUP_BUCKET`. |
+| `importItems` | Callable, Inventory edit | The bulk upload page: up to 200 new items in one transaction, each with an "Opening" stock entry. One wrong item and nothing is saved. Same `requestId` twice adds once. Never changes an existing item. |
+| `nightly` | Scheduled 00:30 | Daily totals for the last 2 days; on the 1st, repeating expenses copied as Due; once per shop, the time of saving added to old checkups; Firestore backup to `BACKUP_BUCKET`. |
 | `rebuildTotals` | Callable, Reports edit | Recomputes daily totals for a period (up to a year). |
 
 Customers, checkups, visits, items, suppliers and expenses are written by the app and checked
@@ -155,6 +156,10 @@ PIN sign-in fail with `iam.serviceAccounts.signBlob` permission denied.
 Then in the Meta app → WhatsApp → Configuration → Webhook:
 callback URL `https://asia-south1-<project-id>.cloudfunctions.net/whatsappWebhook`,
 verify token = the `WHATSAPP_VERIFY_TOKEN` value, and subscribe to the **messages** field.
+
+Two sites on one WhatsApp number (live and test): Meta reports to one address only, so register the live one and
+set `WHATSAPP_COPY_URL` in `functions/.env.<live project>` to the test site's webhook. Live passes every report on. Both
+sites need the same `WHATSAPP_APP_SECRET`. Never set it on the test site as well, or reports go round in a circle.
 
 Backup (phase 6): create a bucket in the same region, e.g. `gs://shifa-live-backups`, give the
 project's default service account the roles **Cloud Datastore Import Export Admin** and

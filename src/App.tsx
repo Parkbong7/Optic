@@ -33,6 +33,7 @@ const BillingPage = screen(() => import('./pages/billing/BillingPage'), 'Billing
 const InvoicesPage = screen(() => import('./pages/invoices/InvoicesPage'), 'InvoicesPage');
 const LensOrdersPage = screen(() => import('./pages/orders/LensOrdersPage'), 'LensOrdersPage');
 const InventoryPage = screen(() => import('./pages/inventory/InventoryPage'), 'InventoryPage');
+const ItemImportPage = screen(() => import('./pages/inventory/ItemImportPage'), 'ItemImportPage');
 const ExpensesPage = screen(() => import('./pages/expenses/ExpensesPage'), 'ExpensesPage');
 const WhatsAppPage = screen(() => import('./pages/whatsapp/WhatsAppPage'), 'WhatsAppPage');
 const ReportsPage = screen(() => import('./pages/reports/ReportsPage'), 'ReportsPage');
@@ -135,6 +136,7 @@ export function App() {
               <Route path="/invoices" element={<Guard module="invoices"><InvoicesPage /></Guard>} />
               <Route path="/lens-orders" element={<Guard module="orders"><LensOrdersPage /></Guard>} />
               <Route path="/inventory" element={<Guard module="inventory"><InventoryPage /></Guard>} />
+              <Route path="/inventory/import" element={<Guard module="inventory" level={2}><ItemImportPage /></Guard>} />
               <Route path="/expenses" element={<Guard module="expenses"><ExpensesPage /></Guard>} />
               <Route path="/whatsapp" element={<Guard module="whatsapp"><WhatsAppPage /></Guard>} />
               <Route path="/reports" element={<Guard module="reports"><ReportsPage /></Guard>} />

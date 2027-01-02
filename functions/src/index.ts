@@ -9,6 +9,7 @@ export { createInvoice, collectPayment, cancelInvoice, createLensOrder } from '.
 export { machineStart, machineStatus, machineStop, machineResolve, machineSweep } from './machinePay.js';
 export { deleteCustomer } from './customers.js';
 export { stockMove } from './stock.js';
+export { importItems } from './itemImport.js';
 export { nightly, rebuildTotals } from './jobs.js';
 
 // Phase 5: WhatsApp.

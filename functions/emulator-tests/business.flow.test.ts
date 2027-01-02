@@ -55,6 +55,18 @@ describe('customers and checkups (phase 2)', () => {
     expect(c.get('nextCheckup')).toBe('2027-01-08');
     expect(c.get('waPhone')).toBe('919876543210');
   });
+
+  it('gives old checkups their time of saving once, and leaves newer ones alone', async () => {
+    const { stampOldExams } = await import('../src/jobs.js');
+    const kept = new Date('2026-07-09T10:00:00Z');
+    await setDoc(doc(fs(), 'eyeExams/e0'), { cust: 'c1', date: '2026-07-08', R: { sph: -2 }, L: { sph: -2 } });
+    await setDoc(doc(fs(), 'eyeExams/e2'), { cust: 'c1', date: '2026-07-08', R: { sph: -2 }, L: { sph: -2 }, createdAt: kept });
+    expect(await stampOldExams()).toBe(2);
+    const at = async (id: string) => (await getDoc(doc(fs(), `eyeExams/${id}`))).get('createdAt').toMillis() as number;
+    expect(await at('e1')).toBeLessThan(await at('e0')); // e1 was saved first
+    expect(await at('e2')).toBe(kept.getTime());
+    expect(await stampOldExams()).toBe(0);
+  });
 });
 
 describe('stock and bills (phase 3)', () => {
@@ -258,6 +270,39 @@ describe('balance reminder', () => {
     await setDoc(doc(fs(), 'customers/w3'), { name: 'Uma P', phone: '+91 98765 43212', optIn: false, branchId: 'main' });
     const { id } = await fn<{ id: string }>('createInvoice')({ requestId: rid(), cust: 'w3', ...cart });
     expect(await errCode(remind({ invoiceId: id }))).toBe('functions/failed-precondition');
+  });
+});
+
+describe('bulk upload of items', () => {
+  const send = fn<{ added: number }>('importItems');
+  const item = { name: 'Bulk frame', cat: 'Frames', brand: 'Vista', price: 1250.5, gst: 5, hsn: '9003', min: 5, opening: 12 };
+
+  it('adds the items and their opening stock once, even when the call is repeated', async () => {
+    const requestId = rid();
+    const items = [item, { ...item, name: 'Eye test', cat: 'Services', opening: 4 }, { ...item, name: 'No stock', opening: 0 }];
+    expect(await send({ requestId, items })).toEqual({ added: 3 });
+    expect(await send({ requestId, items })).toEqual({ added: 3 });
+    expect((await getDoc(doc(fs(), `products/${requestId}_0`))).data()).toMatchObject({ name: 'Bulk frame', price: 1250.5, cost: 0, qty: 12, service: false, branchId: 'main' });
+    expect((await getDoc(doc(fs(), `products/${requestId}_1`))).data()).toMatchObject({ service: true });
+    expect((await getDoc(doc(fs(), `products/${requestId}_2`))).get('qty')).toBe(0);
+    for (const [i, n] of [[0, 1], [1, 0], [2, 0]] as const) {
+      const moves = await getDocs(query(collection(fs(), 'stockMoves'), where('p', '==', `${requestId}_${i}`)));
+      expect(moves.size).toBe(n);
+      if (n) expect(moves.docs[0]!.data()).toMatchObject({ type: 'Opening', qty: 12, ref: 'Opening stock' });
+    }
+  });
+
+  it('saves a full batch of 200', async () => {
+    const requestId = rid();
+    expect(await send({ requestId, items: Array.from({ length: 200 }, (_, i) => ({ ...item, name: `Item ${i}` })) })).toEqual({ added: 200 });
+    expect((await getDoc(doc(fs(), `products/${requestId}_199`))).get('qty')).toBe(12);
+  });
+
+  it('saves nothing when one item is wrong, or there are too many', async () => {
+    const requestId = rid();
+    for (const wrong of [{ price: -1 }, { gst: 12 }, { opening: 1.5 }, { name: ' ' }]) expect(await errCode(send({ requestId, items: [item, { ...item, ...wrong }] }))).toBe('functions/invalid-argument');
+    expect(await errCode(send({ requestId, items: Array(201).fill(item) }))).toBe('functions/invalid-argument');
+    expect((await getDocs(query(collection(fs(), 'products'), where('__name__', '==', `${requestId}_0`)))).size).toBe(0);
   });
 });
 

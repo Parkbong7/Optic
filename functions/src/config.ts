@@ -43,6 +43,11 @@ export const MACHINE_URLS = {
 export const BRANCH = 'main';
 
 export const GRAPH_VERSION = defineString('WHATSAPP_GRAPH_VERSION', { default: 'v23.0' });
+/**
+ * Meta reports to one address per WhatsApp number. When the test site uses the same number, the live
+ * site passes a copy of every report on to this address. Empty: no copy. Set in functions/.env.<project>.
+ */
+export const WHATSAPP_COPY_URL = defineString('WHATSAPP_COPY_URL', { default: '' });
 
 export const COL = {
   settings: 'settings',

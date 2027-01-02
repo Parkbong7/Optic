@@ -103,3 +103,16 @@ describe('eye report on WhatsApp', () => {
     expect(await store.sendEyeReport('nobody')).toBe('No checkup yet.');
   });
 });
+
+describe('bulk upload of items', () => {
+  it('adds the items with their opening stock, and services without', async () => {
+    const { stockAt } = await import('../lib/billing');
+    const x = { brand: '', price: 100, gst: 5, hsn: '9003', min: 5 };
+    expect(await store.importItems([{ ...x, name: 'Bulk frame', cat: 'Frames', opening: 7 }, { ...x, name: 'Bulk service', cat: 'Services', opening: 0 }])).toEqual({ added: 2, error: null });
+    const s = store.getState();
+    const [frame, service] = s.products.slice(-2);
+    expect(frame).toMatchObject({ name: 'Bulk frame', cost: 0, expiry: '', service: false });
+    expect(service).toMatchObject({ service: true });
+    expect(stockAt(s.moves)[frame!.id]).toBe(7);
+  });
+});

@@ -6,7 +6,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onRequest } from 'firebase-functions/v2/https';
-import { COL, REGION, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN, db } from './config.js';
+import { COL, REGION, WHATSAPP_APP_SECRET, WHATSAPP_COPY_URL, WHATSAPP_VERIFY_TOKEN, db } from './config.js';
 import { audit, messagesCol, type MessageDoc } from './messages.js';
 import { countUsage } from './plan.js';
 import { META_STATUS, istParts, isStopReply, nextStatus, retryDate, validSignature, type MsgStatus } from './rules.js';
@@ -53,7 +53,7 @@ export const whatsappWebhook = onRequest(
       return;
     }
     try {
-      await handle(req.body as MetaPayload);
+      await Promise.all([handle(req.body as MetaPayload), passOn(req.rawBody, req.get('x-hub-signature-256')!)]);
       res.sendStatus(200);
     } catch (e) {
       // A non-200 makes Meta send the same event again later, which the handlers tolerate.
@@ -62,6 +62,26 @@ export const whatsappWebhook = onRequest(
     }
   },
 );
+
+/**
+ * Sends the same report, with Meta's signature, to the other site that uses this number. That site ignores
+ * messages it did not send. Never throws: a fault there must not make Meta repeat the report here.
+ */
+async function passOn(rawBody: Buffer, signature: string) {
+  const url = WHATSAPP_COPY_URL.value();
+  if (!url) return;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': signature },
+      body: new Uint8Array(rawBody),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) logger.warn('The copy of a WhatsApp report was refused', { status: res.status });
+  } catch (e) {
+    logger.warn('The copy of a WhatsApp report was not delivered', { error: String(e) });
+  }
+}
 
 async function handle(p: MetaPayload) {
   if (p.object !== 'whatsapp_business_account') return;
