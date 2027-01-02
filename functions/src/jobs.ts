@@ -1,8 +1,9 @@
-// The nightly job (00:30 India time). One scheduled job does three things, because the first
+// The nightly job (00:30 India time). One scheduled job does several things, because the first
 // three scheduled jobs per billing account are free (PDF p.7) and the reminder job is another.
 // 1. Daily totals for yesterday and the day before (late cancellations and balances included).
 // 2. On the 1st of the month: copies of repeating expenses, marked Due (PDF p.6, phase 4).
-// 3. A Firestore export to the backup bucket (PDF p.7, phase 6), when BACKUP_BUCKET is set.
+// 3. Once: the time of saving on checkups from before the app kept it.
+// 4. A Firestore export to the backup bucket (PDF p.7, phase 6), when BACKUP_BUCKET is set.
 
 // The Firestore admin client is a CommonJS package: take v1 from its default export.
 import firestoreAdmin from '@google-cloud/firestore';
@@ -64,6 +65,24 @@ export async function repeatExpenses(today: string): Promise<number> {
   return n;
 }
 
+/**
+ * Checkups saved by older app versions have no createdAt, so two of one day showed in random order.
+ * Firestore knows when each was made. Runs once per shop; settings/upkeep remembers that it is done.
+ */
+export async function stampOldExams(): Promise<number> {
+  const done = db.collection(COL.settings).doc('upkeep');
+  if ((await done.get()).get('examTimes')) return 0;
+  const snap = await db.collection(COL.eyeExams).select('createdAt').get();
+  const old = snap.docs.filter((d) => !d.get('createdAt'));
+  for (let i = 0; i < old.length; i += 400) {
+    const b = db.batch();
+    for (const d of old.slice(i, i + 400)) b.update(d.ref, { createdAt: d.createTime });
+    await b.commit();
+  }
+  await done.set({ examTimes: Timestamp.now() }, { merge: true });
+  return old.length;
+}
+
 async function backup(today: string): Promise<string | null> {
   const bucket = BACKUP_BUCKET.value();
   if (!bucket) return null;
@@ -83,6 +102,12 @@ export const nightly = onSchedule(
     const today = istParts(new Date()).date;
     for (const d of [addDays(today, -1), addDays(today, -2)]) await buildTotals(d);
     if (today.endsWith('-01')) logger.info('Repeating expenses added', { count: await repeatExpenses(today) });
+    try {
+      const count = await stampOldExams();
+      if (count) logger.info('Old checkups given their time of saving', { count });
+    } catch (e) {
+      logger.error('Old checkups not updated; tried again tomorrow', { error: String(e) });
+    }
     try {
       logger.info('Backup', { operation: await backup(today) });
     } catch (e) {

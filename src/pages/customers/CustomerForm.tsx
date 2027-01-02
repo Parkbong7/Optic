@@ -1,4 +1,5 @@
-// New or edit customer (PDF p.2–3: name, phone, birth year, WhatsApp consent). Duplicate phone check.
+// New or edit customer (PDF p.2–3: name, phone, age, WhatsApp consent). Duplicate phone check.
+// The age is saved as a birth year, so it goes up by itself every year.
 
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -9,16 +10,18 @@ import { digits } from '../../lib/format';
 import { saveCustomer } from '../../data/store';
 import type { Customer } from '../../types';
 
-const thisYear = new Date().getFullYear();
+const MAX_AGE = 120;
+const thisYear = () => new Date().getFullYear();
 
 const schema = z.object({
   name: z.string().trim().min(1, 'Enter a name.').max(60, 'Keep the name under 60 characters.'),
   phone: z
     .string()
     .refine((v) => digits(v).length >= 10, 'Enter a phone number with at least 10 digits.'),
-  born: z
+  age: z
     .string()
-    .refine((v) => v === '' || (/^\d{4}$/.test(v) && Number(v) >= 1900 && Number(v) <= thisYear), `Enter a birth year from 1900 to ${thisYear}.`),
+    .trim()
+    .refine((v) => v === '' || (/^\d{1,3}$/.test(v) && Number(v) <= MAX_AGE), `Enter an age from 0 to ${MAX_AGE}.`),
   city: z.string(),
   note: z.string(),
   optIn: z.boolean(),
@@ -50,7 +53,7 @@ export function CustomerFormModal({ open, onClose, customer, onSaved }: {
       {
         name: v.name,
         phone: v.phone,
-        born: Number(v.born) || 0,
+        born: v.age === '' ? 0 : thisYear() - Number(v.age),
         city: v.city,
         note: v.note,
         optIn: v.optIn,
@@ -78,8 +81,8 @@ export function CustomerFormModal({ open, onClose, customer, onSaved }: {
         <Field label="WhatsApp number" error={errors.phone?.message}>
           <Input {...register('phone')} inputMode="tel" aria-invalid={!!errors.phone} />
         </Field>
-        <Field label="Birth year" error={errors.born?.message}>
-          <Input {...register('born')} inputMode="numeric" placeholder="e.g. 1985" aria-invalid={!!errors.born} />
+        <Field label="Age" error={errors.age?.message}>
+          <Input {...register('age')} inputMode="numeric" maxLength={3} placeholder="e.g. 42" aria-invalid={!!errors.age} />
         </Field>
         <Field label="Area or city">
           <Input {...register('city')} />
@@ -99,7 +102,7 @@ function values(c?: Customer): Values {
   return {
     name: c?.name ?? '',
     phone: c?.phone ?? '+91 ',
-    born: c?.born ? String(c.born) : '',
+    age: c?.born ? String(thisYear() - c.born) : '',
     city: c?.city ?? '',
     note: c?.note ?? '',
     optIn: c ? c.optIn : true,

@@ -195,6 +195,8 @@ export interface Exam {
   conds: Cond[];
   advice: string;
   note: string;
+  /** When it was saved, in ms. Puts two checkups of one day in order. */
+  createdAt?: number;
 }
 
 export type ApptStatus =

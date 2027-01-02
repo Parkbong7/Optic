@@ -6,10 +6,11 @@ import { addMonths, fmtDate, inr, today } from './format';
 
 export const STAGE_LEVEL: Record<Stage, number> = { Clear: 0, Mild: 1, Moderate: 2, Severe: 3 };
 
-export const examsOf = (s: DbState, custId: string): Exam[] =>
-  s.exams
-    .filter((e) => e.cust === custId)
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+/** Oldest first; checkups of the same day in the order they were saved. */
+export const examOrder = (a: Exam, b: Exam): number =>
+  a.date !== b.date ? (a.date < b.date ? -1 : 1) : (a.createdAt ?? 0) - (b.createdAt ?? 0);
+
+export const examsOf = (s: DbState, custId: string): Exam[] => s.exams.filter((e) => e.cust === custId).sort(examOrder);
 
 export const latestExam = (s: DbState, custId: string): Exam | undefined => examsOf(s, custId).at(-1);
 

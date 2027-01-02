@@ -469,7 +469,7 @@ export function saveExam(custId: string, input: ExamInput): void {
   let id = '';
   commit(
     (d) => {
-      const e: Exam = { id: nid(d, 'e'), cust: custId, ...input };
+      const e: Exam = { id: nid(d, 'e'), cust: custId, ...input, createdAt: Date.now() };
       id = e.id;
       d.exams.push(e);
     },

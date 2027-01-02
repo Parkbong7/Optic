@@ -63,7 +63,7 @@ export function CustomerProfile() {
   const e = exams.at(-1);
   const track = trackConditions(s, c.id);
   const inv = s.invoices.filter((i) => i.cust === c.id).reverse();
-  const orders = s.orders.filter((o) => o.cust === c.id).sort((a, b) => (a.date < b.date ? 1 : -1));
+  const orders = s.orders.filter((o) => o.cust === c.id).reverse().sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
   const msgs = s.msgs.filter((m) => m.cust === c.id).reverse();
   const next = nextDue(s, c.id);
   const age = c.born ? new Date().getFullYear() - c.born : null;

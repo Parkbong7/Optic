@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { seedState } from '../data/seed';
-import { balanceMsgType, checkupStatus, dueList, lastBalanceReminder, latestExam, nextDue, owedBills, remindedToday, stockStatus } from './domain';
+import { balanceMsgType, checkupStatus, dueList, examsOf, lastBalanceReminder, latestExam, nextDue, owedBills, remindedToday, stockStatus } from './domain';
 import { balance } from './billing';
 import type { DbState, Msg, Product } from '../types';
 
@@ -23,6 +23,16 @@ describe('checkup reminders', () => {
   it('a customer with no exam is reported as no checkup yet', () => {
     const plain = { ...s, exams: [] };
     expect(checkupStatus(plain, s.customers[0]!.id, '2027-01-01')).toBe('No checkup yet');
+  });
+});
+
+describe('visits in order', () => {
+  it('keeps checkups of one day in the order they were saved, whatever their IDs', () => {
+    const e = s.exams[0]!;
+    const visit = (id: string, date: string, createdAt?: number) => ({ ...e, id, cust: 'x', date, createdAt });
+    const exams = [visit('a', '2027-01-02', 300), visit('b', '2027-01-02', 100), visit('c', '2027-01-02', 200), visit('d', '2026-07-01', 400), visit('e', '2027-01-02')];
+    expect(examsOf({ ...s, exams }, 'x').map((x) => x.id)).toEqual(['d', 'e', 'b', 'c', 'a']);
+    expect(latestExam({ ...s, exams }, 'x')?.id).toBe('a');
   });
 });
 

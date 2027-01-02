@@ -55,6 +55,18 @@ describe('customers and checkups (phase 2)', () => {
     expect(c.get('nextCheckup')).toBe('2027-01-08');
     expect(c.get('waPhone')).toBe('919876543210');
   });
+
+  it('gives old checkups their time of saving once, and leaves newer ones alone', async () => {
+    const { stampOldExams } = await import('../src/jobs.js');
+    const kept = new Date('2026-07-09T10:00:00Z');
+    await setDoc(doc(fs(), 'eyeExams/e0'), { cust: 'c1', date: '2026-07-08', R: { sph: -2 }, L: { sph: -2 } });
+    await setDoc(doc(fs(), 'eyeExams/e2'), { cust: 'c1', date: '2026-07-08', R: { sph: -2 }, L: { sph: -2 }, createdAt: kept });
+    expect(await stampOldExams()).toBe(2);
+    const at = async (id: string) => (await getDoc(doc(fs(), `eyeExams/${id}`))).get('createdAt').toMillis() as number;
+    expect(await at('e1')).toBeLessThan(await at('e0')); // e1 was saved first
+    expect(await at('e2')).toBe(kept.getTime());
+    expect(await stampOldExams()).toBe(0);
+  });
 });
 
 describe('stock and bills (phase 3)', () => {
