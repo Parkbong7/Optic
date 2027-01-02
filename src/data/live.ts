@@ -45,7 +45,6 @@ import {
   type Cart,
   type Company,
   type DbState,
-  type Exam,
   type Level,
   type MachinePay,
   type Masters,
@@ -56,7 +55,6 @@ import {
 } from '../types';
 import type { LoginResult } from './store';
 import type { NewItem } from '../lib/itemImport';
-import { examOrder } from '../lib/domain';
 import { planOf, usageOf } from '../lib/plan';
 import { today as localToday } from '../lib/format';
 
@@ -385,8 +383,6 @@ const body = (col: Plain, rec: object) => {
   const all = strip(rec);
   const out: DocumentData = { branchId: BRANCH };
   for (const k of OWN[col]) if (all[k] !== undefined) out[k] = all[k];
-  // A checkup is saved once and never changed, so this is the time it was made.
-  if (col === 'eyeExams') out.createdAt = serverTimestamp();
   return out;
 };
 
@@ -640,7 +636,7 @@ export function start(h: Hooks, defaults: Pick<DbState, 'company' | 'wa' | 'mast
       ...RECORD_FEEDS.map((f) =>
         onSnapshot(
           collection(db, f.col),
-          (s) => h.apply({ [f.slice]: f.sort(s.docs.map((d) => f.map(d.id, d.data({ serverTimestamps: 'estimate' })))) } as Partial<DbState>),
+          (s) => h.apply({ [f.slice]: f.sort(s.docs.map((d) => f.map(d.id, d.data()))) } as Partial<DbState>),
           quiet,
         ),
       ),
@@ -683,8 +679,7 @@ interface Feed {
 
 const RECORD_FEEDS: Feed[] = [
   { col: 'customers', slice: 'customers', map: plain, sort: by<{ name: string }>((c) => c.name.toLowerCase()) },
-  // IDs are random, so only the time of saving can order two checkups of one day.
-  { col: 'eyeExams', slice: 'exams', map: (id, d) => ({ ...d, id, createdAt: millis(d.createdAt) }), sort: (xs: Exam[]) => xs.sort(examOrder) },
+  { col: 'eyeExams', slice: 'exams', map: plain, sort: by<{ date: string; id: string }>((e) => e.date, (e) => e.id) },
   { col: 'appointments', slice: 'appts', map: plain, sort: by<{ date: string; time: string }>((a) => a.date, (a) => a.time) },
   { col: 'products', slice: 'products', map: plain, sort: by<{ name: string }>((p) => p.name.toLowerCase()) },
   {
