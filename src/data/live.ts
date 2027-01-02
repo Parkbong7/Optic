@@ -21,6 +21,7 @@ import {
   addDoc,
   collection,
   connectFirestoreEmulator,
+  deleteDoc,
   doc,
   getFirestore,
   limit,
@@ -385,13 +386,20 @@ const body = (col: Plain, rec: object) => {
   const all = strip(rec);
   const out: DocumentData = { branchId: BRANCH };
   for (const k of OWN[col]) if (all[k] !== undefined) out[k] = all[k];
-  // A checkup is saved once and never changed, so this is the time it was made.
+  // `put` only ever adds checkups (updateExam changes them), so this is the time it was made.
   if (col === 'eyeExams') out.createdAt = serverTimestamp();
   return out;
 };
 
 /** Creates or updates a plain record. */
 export const put = (col: Plain, rec: { id: string }) => setDoc(doc(db, `${col}/${rec.id}`), body(col, rec), { merge: true });
+
+/** Corrects a checkup. The customer and the time it was first saved stay as they are. */
+export function updateExam(id: string, input: object) {
+  const { cust: _cust, createdAt: _at, branchId: _branch, ...fields } = body('eyeExams', input);
+  return updateDoc(doc(db, `eyeExams/${id}`), fields);
+}
+export const deleteExam = (id: string) => deleteDoc(doc(db, `eyeExams/${id}`));
 
 /** Many records at once (customer import), in batches of 400. */
 export async function putMany(col: Plain, recs: { id: string }[]) {

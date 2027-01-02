@@ -41,7 +41,7 @@ Deploy `functions`, `firestore:rules`, `storage` and `hosting` together: the old
 | `rebuildTotals` | Callable, Reports edit | Recomputes daily totals for a period (up to a year). |
 
 Customers, checkups, visits, items, suppliers and expenses are written by the app and checked
-by the rules: checkups are never changed or deleted, lens orders move one step at a time, and the
+by the rules: checkups are corrected with Customers edit and deleted with Settings edit, lens orders move one step at a time, and the
 server-kept fields (checkup dates, item quantity) cannot be set from a browser.
 The bill maths is the same as the app's; `src/billing.test.ts` checks the two agree.
 
@@ -80,6 +80,7 @@ where they are missing. If the provider gives the shop another address, change i
 | `dailyReminders` | Scheduled, every 15 min | Runs once a day at the send time in Settings (India time). Sends the checkup reminder, skips opted-out / already reminded / visit booked, retries yesterday's failures (3 retries at most). |
 | `whatsappWebhook` | HTTPS | Meta calls it with sent / delivered / read / failed, and with customer replies. `STOP` opts the customer out. |
 | `onEyeExamCreated` | Firestore trigger | Sets the customer's `lastCheckup` and `nextCheckup`. |
+| `onEyeExamChanged` | Firestore trigger | Works the two dates out again when a checkup's date is corrected or a checkup is deleted. |
 | `onCustomerWritten` | Firestore trigger | Keeps `waPhone` (e.g. `919000055501`) so a STOP reply finds the customer. |
 | `onLensOrderReady` | Firestore trigger | Sends the "glasses ready" message once when an order becomes Ready. |
 | `runRemindersNow`, `sendReminderNow`, `retryMessage`, `sendBill` | Callable | The buttons on the WhatsApp page and the bill. Each checks the caller's role. |

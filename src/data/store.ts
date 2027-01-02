@@ -15,7 +15,7 @@ import { sharePdf } from '../lib/print';
 import { balanceMsgType, balanceText, billedTo, deleteBlock, latestExam, remindedToday } from '../lib/domain';
 import { balance, calc, discountOf, isLensProduct, nextBillNumber, nextReceiptNumber, paid, splitPays, stockAt } from '../lib/billing';
 import { logoDataUrl, pictureDataUrl } from '../lib/image';
-import { addDays, digits, fmtDate, today } from '../lib/format';
+import { addDays, digits, fmtDate, r2, today } from '../lib/format';
 import { LIVE } from '../lib/firebase';
 import { newRequestId } from '../lib/requestId';
 import { whatsappOff } from '../lib/plan';
@@ -479,6 +479,28 @@ export function saveExam(custId: string, input: ExamInput): void {
   putLive('eyeExams', id);
 }
 
+/** Corrects a saved checkup. It keeps its place among the checkups of the same day. */
+export function editExam(id: string, input: ExamInput): void {
+  const old = state.exams.find((x) => x.id === id);
+  if (!old) return;
+  commit(
+    (d) => {
+      const e = d.exams.find((x) => x.id === id);
+      if (e) Object.assign(e, input);
+    },
+    { action: 'Checkup edited', record: `${findName(old.cust)}, ${input.date}` },
+  );
+  if (LIVE) toLive((m) => m.updateExam(id, input));
+}
+
+/** Deletes one checkup for good. Bills and lens orders are not touched. */
+export function deleteExam(id: string): void {
+  const old = state.exams.find((x) => x.id === id);
+  if (!old) return;
+  commit((d) => (d.exams = d.exams.filter((x) => x.id !== id)), { action: 'Checkup deleted', record: `${findName(old.cust)}, ${old.date}` });
+  if (LIVE) toLive((m) => m.deleteExam(id));
+}
+
 /**
  * Deletes a customer with their checkups, visits and messages. Bills and lens orders stay and keep the
  * name and phone. Returns an error message, or null when deleted.
@@ -603,6 +625,17 @@ export function changeCartQty(productId: string, delta: number): void {
     c.lines = c.lines.filter((x) => x.qty >= 1);
     d.cart = c;
   });
+}
+
+/** Changes an item's price on this bill only; Inventory keeps its own price. False if it is not a usable price. */
+export function setCartPrice(productId: string, value: string): boolean {
+  const price = r2(Number(value));
+  if (!value.trim() || !Number.isFinite(price) || price < 0 || price > 1e8) return false;
+  commit((d) => {
+    const l = d.cart?.lines.find((x) => x.p === productId);
+    if (l) l.price = price;
+  });
+  return true;
 }
 
 export function clearCart(): void {

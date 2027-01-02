@@ -5,7 +5,7 @@
 
 import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, signInWithEmailAndPassword } from 'firebase/auth';
-import { addDoc, collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { addDoc, collection, connectFirestoreEmulator, deleteDoc, doc, getDoc, getDocs, getFirestore, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -66,6 +66,23 @@ describe('customers and checkups (phase 2)', () => {
     expect(await at('e1')).toBeLessThan(await at('e0')); // e1 was saved first
     expect(await at('e2')).toBe(kept.getTime());
     expect(await stampOldExams()).toBe(0);
+  });
+
+  it('works the next checkup out again when a checkup is corrected or deleted', async () => {
+    const dates = async (want: string | undefined) => {
+      const d = await waitFor(() => getDoc(doc(fs(), 'customers/x1')), (v) => v.get('lastCheckup') === want);
+      return [d.get('lastCheckup'), d.get('nextCheckup')];
+    };
+    await setDoc(doc(fs(), 'customers/x1'), { name: 'Xavier', phone: '+91 98765 43277', optIn: true, branchId: 'main' });
+    await setDoc(doc(fs(), 'eyeExams/x1a'), { cust: 'x1', date: '2026-02-10', R: { sph: -1 }, L: { sph: -1 } });
+    await setDoc(doc(fs(), 'eyeExams/x1b'), { cust: 'x1', date: '2026-08-10', R: { sph: -1 }, L: { sph: -1 } });
+    expect(await dates('2026-08-10')).toEqual(['2026-08-10', '2027-02-10']);
+    await updateDoc(doc(fs(), 'eyeExams/x1b'), { date: '2026-07-10' });
+    expect(await dates('2026-07-10')).toEqual(['2026-07-10', '2027-01-10']);
+    await deleteDoc(doc(fs(), 'eyeExams/x1b'));
+    expect(await dates('2026-02-10')).toEqual(['2026-02-10', '2026-08-10']);
+    await deleteDoc(doc(fs(), 'eyeExams/x1a'));
+    expect(await dates(undefined)).toEqual([undefined, undefined]);
   });
 });
 

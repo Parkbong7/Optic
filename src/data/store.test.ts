@@ -71,6 +71,41 @@ describe('split payment on a bill', () => {
   });
 });
 
+describe('price on the bill', () => {
+  it('changes this bill only, and ignores an empty or wrong price', async () => {
+    const p = store.getState().products.find((x) => x.service)!;
+    store.clearCart();
+    store.addToCart(p.id);
+    expect(store.setCartPrice(p.id, '123.456')).toBe(true);
+    for (const wrong of ['', ' ', '-5', 'abc']) expect(store.setCartPrice(p.id, wrong)).toBe(false);
+    store.addToCart(p.id); // one more of it keeps the changed price
+    expect(store.getState().cart!.lines).toEqual([{ p: p.id, qty: 2, price: 123.46 }]);
+    const r = await store.createInvoice(false);
+    if ('error' in r) throw new Error(r.error);
+    expect(store.getState().invoices.find((i) => i.id === r.id)).toMatchObject({ gross: 246.92, total: 247, lines: [{ price: 123.46 }] });
+    expect(store.getState().products.find((x) => x.id === p.id)!.price).toBe(p.price);
+  });
+});
+
+describe('correcting and deleting a checkup', () => {
+  it('changes only that checkup, and the next date follows the one that is left', async () => {
+    const { examsOf, latestExam, nextDue } = await import('../lib/domain');
+    const { addMonths } = await import('../lib/format');
+    const cust = store.getState().customers.find((c) => examsOf(store.getState(), c.id).length > 1)!.id;
+    const all = examsOf(store.getState(), cust);
+    const { id, cust: _c, createdAt, ...fields } = all.at(-1)!;
+    store.editExam(id, { ...fields, advice: 'Corrected', R: { ...fields.R, sph: -3.25 } });
+    const s = store.getState();
+    expect(latestExam(s, cust)).toMatchObject({ id, cust, advice: 'Corrected', R: { sph: -3.25 }, L: fields.L });
+    expect(latestExam(s, cust)!.createdAt).toBe(createdAt);
+    expect(examsOf(s, cust).slice(0, -1)).toEqual(all.slice(0, -1));
+
+    store.deleteExam(id);
+    expect(examsOf(store.getState(), cust)).toEqual(all.slice(0, -1));
+    expect(nextDue(store.getState(), cust)).toBe(addMonths(all.at(-2)!.date, store.getState().wa.months));
+  });
+});
+
 describe('deleting a customer', () => {
   it('is refused while a bill has a balance, and keeps bills with the name after it', async () => {
     const { customerName, billedTo, deleteBlock } = await import('../lib/domain');

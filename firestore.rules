@@ -121,14 +121,19 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ---------- eye checkups: private health data, one per visit, never overwritten ----------
+    // ---------- eye checkups: private health data, one per visit ----------
     match /eyeExams/{id} {
       allow read: if can('customers', 1) || can('billing', 1);
       allow create: if can('customers', 2)
         && request.resource.data.cust is string
         && exists(/databases/$(db)/documents/customers/$(request.resource.data.cust))
         && request.resource.data.date is string && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$');
-      allow update, delete: if false;
+      // A correction never moves a checkup to another customer or changes when it was first saved.
+      allow update: if can('customers', 2)
+        && changed().hasOnly(['date', 'by', 'R', 'L', 'pd', 'iop', 'conds', 'advice', 'note'])
+        && request.resource.data.date is string && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$');
+      // Cannot be brought back, so it needs the same right as deleting a customer.
+      allow delete: if can('setup', 2);
     }
 
     // ---------- appointments ----------

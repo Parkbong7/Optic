@@ -1,8 +1,10 @@
 // Firestore triggers that feed WhatsApp:
-// - a saved checkup sets the customer's last and next checkup dates (PDF p.3, step 1);
+// - a saved checkup sets the customer's last and next checkup dates (PDF p.3, step 1), and a
+//   corrected or deleted one works them out again;
 // - a customer's phone is kept in WhatsApp form so a STOP reply can find them;
 // - a lens order moving to Ready sends the pickup message (PDF p.2).
 
+import { FieldValue } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { COL, REGION, WHATSAPP_TOKEN, company, db, waSettings } from './config.js';
@@ -24,6 +26,23 @@ export const onEyeExamCreated = onDocumentCreated({ document: `${COL.eyeExams}/{
     // An older visit typed in late must not pull the dates back.
     if (last && last >= date) return;
     tx.update(ref, { lastCheckup: date, nextCheckup: addMonths(date, wa.months) });
+  });
+});
+
+/** A checkup was corrected or deleted: the dates follow the newest checkup that is left. */
+export const onEyeExamChanged = onDocumentWritten({ document: `${COL.eyeExams}/{id}`, region: REGION }, async (event) => {
+  const before = event.data?.before.data();
+  const after = event.data?.after.data();
+  // New checkups are handled by onEyeExamCreated.
+  if (!before?.cust || before.date === after?.date) return;
+  const wa = await waSettings();
+  const ref = db.collection(COL.customers).doc(String(before.cust));
+  await db.runTransaction(async (tx) => {
+    const c = await tx.get(ref);
+    if (!c.exists) return; // the whole customer was deleted
+    const left = await tx.get(db.collection(COL.eyeExams).where('cust', '==', ref.id));
+    const last = left.docs.map((d) => String(d.get('date') ?? '')).sort().at(-1);
+    tx.update(ref, last ? { lastCheckup: last, nextCheckup: addMonths(last, wa.months) } : { lastCheckup: FieldValue.delete(), nextCheckup: FieldValue.delete() });
   });
 });
 

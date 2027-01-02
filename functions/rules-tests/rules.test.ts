@@ -240,11 +240,14 @@ describe('customers and eye records (phase 2)', () => {
   it('rejects a customer without a proper phone', async () => {
     await assertFails(setDoc(doc(as('admin'), 'customers/c4'), { ...cust, phone: '123' }));
   });
-  it('checkups are added, never changed or deleted', async () => {
+  it('checkups are added and corrected by staff, and deleted only with settings rights', async () => {
     await assertSucceeds(setDoc(doc(as('admin'), 'eyeExams/e2'), { cust: 'c1', date: '2027-01-08', R: {}, L: {} }));
     await assertFails(setDoc(doc(as('admin'), 'eyeExams/e3'), { cust: 'nobody', date: '2027-01-08' }));
-    await assertFails(updateDoc(doc(as('admin'), 'eyeExams/e1'), { advice: 'changed' }));
-    await assertFails(deleteDoc(doc(as('admin'), 'eyeExams/e1')));
+    await assertSucceeds(updateDoc(doc(as('staff'), 'eyeExams/e1'), { advice: 'changed', date: '2027-01-02' }));
+    for (const wrong of [{ cust: 'c2' }, { createdAt: 1 }, { date: 'soon' }]) await assertFails(updateDoc(doc(as('admin'), 'eyeExams/e1'), wrong));
+    for (const who of ['viewer', 'accountant']) await assertFails(updateDoc(doc(as(who), 'eyeExams/e1'), { advice: 'x' }));
+    for (const who of ['staff', 'viewer', 'accountant']) await assertFails(deleteDoc(doc(as(who), 'eyeExams/e1')));
+    await assertSucceeds(deleteDoc(doc(as('admin'), 'eyeExams/e1')));
   });
   it('eye records stay hidden from roles without customer or billing access', async () => {
     await assertFails(getDoc(doc(as('accountant'), 'eyeExams/e1')));

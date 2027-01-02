@@ -8,15 +8,17 @@ import { Field, Input, Modal, Pager, Select, usePages, useToast } from '../../co
 import { MachineModal } from '../../components/CardMachine';
 import { UpiQrModal, type QrJob } from '../../components/UpiQr';
 import { CustomerFormModal } from '../customers/CustomerForm';
+import { CheckupFormModal } from '../customers/CheckupForm';
+import { DeleteCheckupModal } from '../customers/DeleteCheckup';
 import { InvoiceModal } from '../invoices/InvoiceModal';
-import { addToCart, autoSendBill, billMachineJob, billPayments, changeCartQty, checkCart, clearCart, createInvoice, newCart, prepareBillSend, updateCart, useDb, usesMachine, usesUpiQr, type MachineJob } from '../../data/store';
+import { addToCart, autoSendBill, billMachineJob, billPayments, changeCartQty, checkCart, clearCart, createInvoice, newCart, prepareBillSend, setCartPrice, updateCart, useDb, usesMachine, usesUpiQr, type MachineJob } from '../../data/store';
 import { useAccess } from '../../hooks/useAccess';
 import { useMedia } from '../../hooks/useMedia';
 import { calc, discountOf, isLensProduct, splitPays, stockAt } from '../../lib/billing';
 import { latestExam, stockStatus } from '../../lib/domain';
 import { inr, pw, today } from '../../lib/format';
 import { newRequestId } from '../../lib/requestId';
-import type { Cart, Product } from '../../types';
+import type { Cart, CartLine, Exam, Product } from '../../types';
 
 /** Item tiles on a page: fills whole rows of 2, 3 or 4 tiles. */
 const TILES = 12;
@@ -30,6 +32,8 @@ export function BillingPage() {
   const [cat, setCat] = useState('All');
   const [gstOpen, setGstOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [editExam, setEditExam] = useState<Exam>();
+  const [dropExam, setDropExam] = useState<Exam>();
   const [billOpen, setBillOpen] = useState(false);
   const wide = useMedia('(min-width: 1280px)');
   const [invoiceId, setInvoiceId] = useState<string | null>(null);
@@ -113,8 +117,11 @@ export function BillingPage() {
 
       {power && (
         <div className="mt-3 rounded-[9px] bg-blue2 px-3 py-2 text-sm">
-          <b>Power on {power.date}</b>
-          <br />
+          <div className="flex items-center gap-4">
+            <b className="flex-1">Power on {power.date}</b>
+            {can('customers', 2) && <TextButton aria-label="Edit this checkup" onClick={() => setEditExam(power)}>Edit</TextButton>}
+            {can('setup', 2) && <TextButton className="text-bad!" aria-label="Delete this checkup" onClick={() => setDropExam(power)}>Delete</TextButton>}
+          </div>
           <span className="num">
             R {pw(power.R.sph)}
             {power.R.cyl ? ` / ${pw(power.R.cyl)} × ${power.R.axis}` : ''}
@@ -136,10 +143,8 @@ export function BillingPage() {
               return (
                 <li key={l.p} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-1 border-b border-line2 py-2.5">
                   <b>{p?.name}</b>
-                  <b className="num text-right">{inr(l.qty * l.price)}</b>
-                  <span className="text-[13px] text-mute">
-                    {inr(l.price)} each, GST {p?.gst ?? 0}%
-                  </span>
+                  <b className="num text-right">{inr(l.qty * l.price, (l.qty * l.price) % 1 ? 2 : 0)}</b>
+                  <LinePrice line={l} product={p} disabled={!editable} />
                   <div className="flex items-center gap-1">
                     <Button small className="max-xl:size-11 max-xl:text-lg" aria-label={`One less ${p?.name}`} disabled={!editable} onClick={() => changeCartQty(l.p, -1)}>-</Button>
                     <span className="num min-w-[26px] text-center font-semibold">{l.qty}</span>
@@ -227,7 +232,7 @@ export function BillingPage() {
           )}
 
           <div className="mt-3 grid gap-1 text-sm" aria-live="polite">
-            <div className="flex justify-between"><span>Items</span><span className="num">{inr(totals.gross)}</span></div>
+            <div className="flex justify-between"><span>Items</span><span className="num">{inr(totals.gross, totals.gross % 1 ? 2 : 0)}</span></div>
             {discount > 0 && <div className="flex justify-between"><span>Discount</span><span className="num">-{inr(discount, 2)}</span></div>}
             <div className="flex items-baseline justify-between border-t border-line pt-2 text-xl font-bold">
               <span className="text-base">Total before GST</span>
@@ -383,6 +388,8 @@ export function BillingPage() {
       />
 
       <CustomerFormModal open={adding} onClose={() => setAdding(false)} onSaved={(id) => updateCart({ cust: id })} />
+      <CheckupFormModal open={!!editExam} onClose={() => setEditExam(undefined)} customerId={cart.cust} exam={editExam} />
+      <DeleteCheckupModal exam={dropExam} onClose={() => setDropExam(undefined)} />
       <InvoiceModal invoiceId={invoiceId} onClose={() => setInvoiceId(null)} />
 
       {/* Phones and tablets: the bill opens over the items, and this bar keeps the total in view. */}
@@ -407,6 +414,43 @@ export function BillingPage() {
         </>
       )}
     </>
+  );
+}
+
+/** The price of one unit on this bill. It can be changed here without changing the item in Inventory. */
+function LinePrice({ line, product, disabled }: { line: CartLine; product: Product | undefined; disabled: boolean }) {
+  // What is being typed; an empty or wrong entry goes back to the last good price on leaving the box.
+  const [typed, setTyped] = useState<string | null>(null);
+  const usual = product?.price ?? line.price;
+  return (
+    <div className="text-[13px] text-mute">
+      <div className="flex items-center gap-1.5">
+        <span className="w-24 shrink-0">
+          <Input
+            type="number"
+            min={0}
+            step="any"
+            inputMode="decimal"
+            className="num"
+            aria-label={`Price of one ${product?.name ?? 'item'} in rupees, before GST`}
+            value={typed ?? String(line.price)}
+            disabled={disabled}
+            onChange={(e) => {
+              setTyped(e.target.value);
+              setCartPrice(line.p, e.target.value);
+            }}
+            onBlur={() => setTyped(null)}
+          />
+        </span>
+        <span>each, GST {product?.gst ?? 0}%</span>
+      </div>
+      {line.price !== usual && (
+        <span className="mt-1 block">
+          Usual price {inr(usual, usual % 1 ? 2 : 0)}.{' '}
+          {!disabled && <TextButton onClick={() => setCartPrice(line.p, String(usual))}>Use it</TextButton>}
+        </span>
+      )}
+    </div>
   );
 }
 

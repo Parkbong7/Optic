@@ -12,6 +12,7 @@ import { EyeCard } from '../../components/eye/EyeCard';
 import { InvoiceModal } from '../invoices/InvoiceModal';
 import { CustomerFormModal } from './CustomerForm';
 import { CheckupFormModal } from './CheckupForm';
+import { DeleteCheckupModal } from './DeleteCheckup';
 import { DeleteCustomerModal } from './DeleteCustomer';
 import { EyeReportModal } from './EyeReportModal';
 import { useAccess } from '../../hooks/useAccess';
@@ -40,6 +41,8 @@ export function CustomerProfile() {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [checkup, setCheckup] = useState(false);
+  const [editExam, setEditExam] = useState<Exam>();
+  const [dropExam, setDropExam] = useState<Exam>();
   const [report, setReport] = useState(false);
   const [invoiceId, setInvoiceId] = useState<string | null>(null);
 
@@ -211,6 +214,8 @@ export function CustomerProfile() {
                     <header className="mb-3 flex flex-wrap items-center gap-2">
                       <h2 className="flex-1">Visit {i + 1}: {fmtDate(x.date)}</h2>
                       <span className="text-mute">{x.by}</span>
+                      {can('customers', 2) && <Button small aria-label={`Edit visit ${i + 1}`} onClick={() => setEditExam(x)}>Edit</Button>}
+                      {can('setup', 2) && <Button small variant="danger" aria-label={`Delete visit ${i + 1}`} onClick={() => setDropExam(x)}>Delete</Button>}
                     </header>
                     <VisitTable exam={x} prev={prev} />
                     <p className="mt-3 flex flex-wrap gap-1.5">
@@ -272,6 +277,8 @@ export function CustomerProfile() {
       <CustomerFormModal open={editing} onClose={() => setEditing(false)} customer={c} />
       <DeleteCustomerModal open={deleting} onClose={() => setDeleting(false)} customer={c} onDeleted={() => navigate('/customers', { replace: true })} />
       <CheckupFormModal open={checkup} onClose={() => setCheckup(false)} customerId={c.id} />
+      <CheckupFormModal open={!!editExam} onClose={() => setEditExam(undefined)} customerId={c.id} exam={editExam} />
+      <DeleteCheckupModal exam={dropExam} onClose={() => setDropExam(undefined)} />
       <EyeReportModal open={report} onClose={() => setReport(false)} customerId={c.id} />
       <InvoiceModal invoiceId={invoiceId} onClose={() => setInvoiceId(null)} />
     </>
